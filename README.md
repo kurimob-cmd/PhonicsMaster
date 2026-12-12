@@ -1,9 +1,10 @@
 # Phonics Master — Tap a Letter, Hear Its Sound
 
-A phonics practice app for kids. Words and letter sounds use your device's real text-to-speech voice
+A phonics practice app for kids. Words and stop sounds use your device's real text-to-speech voice
 (respellings like "buh" force the phonics sound, not the letter name);
-slow blending and devices without an English voice fall back to live
-Web Audio formant synthesis. No audio files.
+all other isolated sounds (fricatives, continuants, vowels… — TTS reads those respellings
+as repeated letter names), slow blending and devices without an English
+voice use live Web Audio formant synthesis. No audio files.
 
 ## Features
 

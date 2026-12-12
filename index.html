@@ -426,16 +426,22 @@ function renderUtterance(seq,standalone){
    spoken via respellings ("buh") that force the sound, words are spoken as
    themselves, slow blending stays synthesized (precise isolated phonemes),
    and if the device has no English voice everything falls back to synthesis. */
-// fricatives use the same short citation form as stops ("buh"): triple
-// letters ("sss") make TTS sustain a long, showy hiss (よし, 2026-12-12)
+// Respelling audit (all 26 letters + chunks, よし 2026-12-12): only
+// stop/affricate citations ("buh","kuh","chuh"…) are safe through device
+// TTS. Everything else gets read as a letter NAME or repeated on some
+// engines: fricatives ("fuh"→"ef ef ef"), continuants ("mmm"→"em em em"),
+// vowels ("oh" is literally the name of O; "ee"/"ay" are E/A), glides and
+// clusters (kw/ks). Those isolated sounds are synthesized instead (see
+// TTS_SAFE below); TTS keeps whole words + stop citations. No triple
+// letters anywhere ("sss" also sustains a long, showy hiss).
 const RESPELL={a:"ah",b:"buh",c:"kuh",d:"duh",e:"eh",f:"fuh",g:"guh",h:"huh",i:"ih",
- j:"juh",k:"kuh",l:"lll",m:"mmm",n:"nnn",o:"oh",p:"puh",q:"kwuh",r:"rrr",s:"suh",
+ j:"juh",k:"kuh",l:"luh",m:"muh",n:"nuh",o:"aw",p:"puh",q:"kwuh",r:"ruh",s:"suh",
  t:"tuh",u:"uh",v:"vuh",w:"wuh",x:"ksuh",y:"yuh",z:"zuh"};
-const PH_RESPELL={"æ":"ah","ɛ":"eh","ɪ":"ih","ɒ":"oh","ʌ":"uh","ə":"uh","iː":"ee","uː":"oo",
+const PH_RESPELL={"æ":"ah","ɛ":"eh","ɪ":"ih","ɒ":"aw","ʌ":"uh","ə":"uh","iː":"ee","uː":"oo",
  "ʊ":"oo","ɔː":"aw","ɑː":"ah","ɜː":"er","eɪ":"ay","aɪ":"eye","əʊ":"oh","aʊ":"ow",
  b:"buh",d:"duh",g:"guh",p:"puh",t:"tuh",k:"kuh",f:"fuh",v:"vuh",s:"suh",z:"zuh",
- "ʃ":"shuh","ʒ":"zhuh","θ":"thuh","ð":"the",h:"huh",m:"mmm",n:"nnn","ŋ":"ng",
- l:"lll",r:"rrr",w:"wuh",j:"yuh","tʃ":"chuh","dʒ":"juh"};
+ "ʃ":"shuh","ʒ":"zhuh","θ":"thuh","ð":"the",h:"huh",m:"muh",n:"nuh","ŋ":"ng",
+ l:"luh",r:"ruh",w:"wuh",j:"yuh","tʃ":"chuh","dʒ":"juh"};
 const FEMALE_NAMES=["samantha","zira","aria","jenny","emma","joanna","salli","kendra","amy","nicole","fiona","moira","tessa","veena","karen","catherine","female","google us english","microsoft aria","microsoft jenny"];
 const MALE_NAMES=["david","daniel","alex","fred","matthew","justin","joey","russell","brian","arthur","george","ryan","christopher","eric","male","google uk english male","microsoft david","microsoft christopher"];
 let ttsVoices=[];
@@ -452,15 +458,31 @@ function pickVoice(){
  return [...en].sort((a,b)=>score(b,want)-score(a,want))[0];
 }
 const FRIC_SOUNDS=new Set(["f","v","s","z","ʃ","ʒ","θ","ð","h","ks"]);
-let lastTTS=null;
+// Only these isolated sounds may go through TTS respellings (verified
+// citation forms: buh/duh/guh/puh/tuh/kuh/chuh/juh). All other single
+// sounds — fricatives, continuants, vowels, diphthongs, glides, kw/ks —
+// are synthesized, because device TTS reads their respellings as letter
+// names or repeats them (よし, 2026-12-12). Whole words always use TTS.
+const TTS_SAFE=new Set(["b","d","g","p","t","k","tʃ","dʒ"]);
+const SYNTH_ONLY={has:sound=>!TTS_SAFE.has(sound)};
+let lastTTS=null,lastSpeakAt=0,lastSpeakText="",liveUtterance=null;
 function speakReal(text,soft){ // soft = fricative citation, played a little quieter
  if(!("speechSynthesis" in window))return false;
+ // suppress duplicate firing of the same utterance (double tap / handler
+ // re-entry / quiz auto-play + manual listen overlapping)
+ const now=performance.now();
+ if(text===lastSpeakText&&now-lastSpeakAt<900)return true;
  if(!ttsVoices.length)loadVoices();
  const voice=pickVoice();
  if(!voice)return false;
  try{
-  speechSynthesis.cancel();
+  // Cancelling and speaking in the same tick makes some Android engines
+  // stutter/repeat the utterance; only cancel when busy, then wait a beat.
+  const busy=speechSynthesis.speaking||speechSynthesis.pending;
+  if(busy)speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);
+  liveUtterance=u; // retain: some engines drop/repeat GC'd utterances
+  u.onend=u.onerror=()=>{if(liveUtterance===u)liveUtterance=null;};
   u.voice=voice;u.lang=voice.lang;u.volume=soft?0.78:1;
   // pitch/rate per character; child has no real TTS voice, so lift a female one
   if(voiceId==="man"){u.pitch=0.72;u.rate=0.9;}
@@ -468,7 +490,9 @@ function speakReal(text,soft){ // soft = fricative citation, played a little qui
   else{u.pitch=1.65;u.rate=0.97;}
   if(soft)u.rate*=1.04; // a touch faster = shorter hiss
   lastTTS={text,voice:voice.name,lang:voice.lang,pitch:u.pitch,rate:u.rate,volume:u.volume};
-  speechSynthesis.speak(u);
+  lastSpeakText=text;lastSpeakAt=now;
+  if(busy)setTimeout(()=>{if(liveUtterance===u)speechSynthesis.speak(u);},70);
+  else speechSynthesis.speak(u);
   return true;
  }catch(e){return false;}
 }
@@ -512,8 +536,10 @@ function playSeq(seq,gap,onEach,wordText){
  return r.dur*1000;
 }
 function playLetterSound(sound,letter){ // "kw"/"ks" are two phonemes
- if(letter&&RESPELL[letter]&&speakReal(RESPELL[letter],FRIC_SOUNDS.has(sound)))return;
- if(!letter&&PH_RESPELL[sound]&&speakReal(PH_RESPELL[sound],FRIC_SOUNDS.has(sound)))return;
+ if(!SYNTH_ONLY.has(sound)){
+  if(letter&&RESPELL[letter]&&speakReal(RESPELL[letter],FRIC_SOUNDS.has(sound)))return;
+  if(!letter&&PH_RESPELL[sound]&&speakReal(PH_RESPELL[sound],FRIC_SOUNDS.has(sound)))return;
+ }
  audio();
  const seq=sound==="kw"?["k","w"]:sound==="ks"?["k","s"]:[sound];
  const r=renderUtterance(seq,true);
@@ -594,7 +620,7 @@ function renderMain(){
  const light=i=>{wls.forEach((e,j)=>e.classList.toggle("playing",i===j));};
  wls.forEach((b,i)=>b.onclick=()=>{light(i);
    const ph=w[1][Math.min(i,w[1].length-1)];
-   if(!(PH_RESPELL[ph]&&speakReal(PH_RESPELL[ph],FRIC_SOUNDS.has(ph))))playPhoneme(ph,audio().currentTime+0.03,true);
+   if(SYNTH_ONLY.has(ph)||!(PH_RESPELL[ph]&&speakReal(PH_RESPELL[ph],FRIC_SOUNDS.has(ph))))playPhoneme(ph,audio().currentTime+0.03,true);
    setTimeout(()=>light(-1),700);});
  $("blendBtn").onclick=()=>{
   const ms=playSeq(w[1],0.28,i=>light(Math.min(i,wls.length-1)));
