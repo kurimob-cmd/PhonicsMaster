@@ -155,8 +155,11 @@ const VOWELS={
 const LONG_V=new Set(["iː","uː","ɔː","ɑː","ɜː","eɪ","aɪ","əʊ","aʊ"]);
 const STOPS={b:[1,"lab"],d:[1,"alv"],g:[1,"vel"],p:[0,"lab"],t:[0,"alv"],k:[0,"vel"]};
 // frication: [voiced, resonatorHz, bandwidth, amp, preEmphasis]
-const FRICS={f:[0,5600,2600,0.34,0.85],v:[1,5200,2400,0.26,0.8],s:[0,6200,1700,0.62,0.9],z:[1,5800,1700,0.46,0.85],
- "ʃ":[0,2750,1150,0.6,0.45],"ʒ":[1,2600,1150,0.44,0.4],"θ":[0,6200,2800,0.26,0.85],"ð":[1,5400,2600,0.2,0.8]};
+// kept deliberately tame (2026-12-12, よし: 擦過音が派手すぎる): roughly half
+// the old amplitude, lower/wider resonance and far less HF pre-emphasis, so
+// s/sh/f sit under the vowel instead of hissing over it. Stops are untouched.
+const FRICS={f:[0,5000,3000,0.19,0.58],v:[1,4700,2800,0.15,0.52],s:[0,5400,2500,0.34,0.62],z:[1,5100,2500,0.26,0.56],
+ "ʃ":[0,2550,1550,0.33,0.3],"ʒ":[1,2400,1550,0.25,0.27],"θ":[0,5400,3200,0.15,0.58],"ð":[1,4800,3000,0.12,0.5]};
 const NASALS={m:[250,950,2200],n:[250,1400,2500],"ŋ":[250,2300,2700]};
 const LIQUIDS={l:[360,1300,2700],r:[470,1300,1620]};
 const GLIDES={w:[300,700,2200],j:[250,2300,3000]};
@@ -245,22 +248,23 @@ function buildSegments(seq,standalone){
   if(ph==="tʃ"||ph==="dʒ"){
    const vd=ph==="dʒ",loc=locusF("alv",nv);
    segs.push(seg(0.05,loc,{av:vd?0.16:0,tauA:0.008}));
-   segs.push(seg(standalone?0.2:(vd?0.14:0.17),nv,
-    {af:0.58,ff:2750,fbw:1150,pre:0.45,av:vd?0.24:0,tauA:0.01}));
+   segs.push(seg(standalone?0.16:(vd?0.115:0.135),nv,
+    {af:0.36,ff:2550,fbw:1550,pre:0.3,av:vd?0.24:0,tauA:0.014}));
    return;
   }
   if(FRICS[ph]){
    const[vd,ff,fbw,amp,pre]=FRICS[ph];
-   let dur=standalone?0.34:(ph==="ʃ"||ph==="ʒ"?0.165:ph==="s"||ph==="z"?0.145:0.12);
-   if(!standalone&&last)dur+=0.04;
+   let dur=standalone?0.22:(ph==="ʃ"||ph==="ʒ"?0.13:ph==="s"||ph==="z"?0.11:0.095);
+   if(!standalone&&last)dur+=0.025;
    if(vd)dur*=0.85;
-   // tract already shaped for the next vowel while noise flows (coarticulation)
-   segs.push(seg(dur,nv,{af:amp,ff,fbw,pre,av:vd?0.26:0,ah:vd?0.1:0.05,tauA:0.018}));
+   // tract already shaped for the next vowel while noise flows (coarticulation);
+   // slower attack so the hiss fades in instead of spitting
+   segs.push(seg(dur,nv,{af:amp,ff,fbw,pre,av:vd?0.26:0,ah:vd?0.08:0.03,tauA:0.03}));
    return;
   }
   if(ph==="h"){ // breath through the following vowel's tract, voicing fades in
    const target=standalone?vowelF("æ"):nv;
-   segs.push(seg(standalone?0.16:0.09,target,{ah:0.95,av:0.06,tauF:0.03,tauA:0.02}));
+   segs.push(seg(standalone?0.12:0.075,target,{ah:0.6,av:0.06,tauF:0.03,tauA:0.025}));
    if(standalone)segs.push(seg(0.36,target,{av:0.95,ah:v.breath*0.3,tauF:0.05}));
    return;
   }
@@ -287,7 +291,7 @@ function buildSegments(seq,standalone){
   const rel=[...schwa];
   if(lastPh==="m"||lastPh==="b"||lastPh==="p"||lastPh==="w")rel[1]*=0.78; // labial rounding colours release
   if(lastPh==="ŋ"||lastPh==="g"||lastPh==="k")rel[1]*=1.12;
-  segs.push(seg(weak?0.11:0.19,rel,{av:weak?0.36:0.55,ah:v.breath*0.3,tauF:0.04}));
+  segs.push(seg(weak?0.14:0.19,rel,{av:weak?0.48:0.55,ah:v.breath*0.3,tauF:0.04}));
  }
  return{segs,starts};
 }
@@ -306,7 +310,8 @@ function renderUtterance(seq,standalone){
  // smoothed parameter state, initialised on the first target (no opening sweep)
  const F=[...segs[0].F];let av=0,ah=0,af=0,ff=segs[0].ff,fbw=segs[0].fbw,pre=segs[0].pre,nasal=0;
  const res=Array.from({length:5},()=>[0,0]);       // cascade state [y1,y2]
- let fricRes=[[0,0],[0,0],[0,0]],nasRes=[0,0],nasRes2=[0,0],prevCascade=0,prevNoise=0,tiltState=0,tiltState2=0,breathLP=0,zeroState=[0,0,0,0],zeroSm=0,zeroDSm=0;
+ let fricRes=[[0,0],[0,0],[0,0]],nasRes=[0,0],nasRes2=[0,0],prevCascade=0,prevNoise=0,tiltState=0,tiltState2=0,breathLP=0,fricLP=0,zeroState=[0,0,0,0],zeroSm=0,zeroDSm=0;
+ const fricLPA=1-Math.exp(-2*Math.PI*7200/sr); // tame hiss above ~7kHz (bursts bypass)
  const tiltA=1-Math.exp(-2*Math.PI*v.tilt/sr);
  let phase=Math.random(),prevFlow=0;
  let periodJitter=1,jitterTgt=1,shimmer=1,shimmerTgt=1,walk=0,creakPulse=1; // micro-prosody
@@ -381,16 +386,17 @@ function renderUtterance(seq,standalone){
   // frication branch: pre-emphasised noise through place resonator
   const fricIn=(noise-pre*prevNoise);prevNoise=noise;
   let fy=0; // frication spectrum = bank of place resonators, not one whistle
-  const bank=[[ff,fbw,1],[ff*0.58,fbw*1.25,0.38],[ff*1.38,fbw*1.1,0.5]];
+  const bank=[[ff,fbw,1],[ff*0.58,fbw*1.25,0.38],[ff*1.38,fbw*1.1,0.34]];
   for(let b=0;b<3;b++){
    const[fa,fb,fc]=resonCoeffs(Math.min(bank[b][0],sr*0.46),bank[b][1],sr);
    const by=fa*fricIn+fb*fricRes[b][0]+fc*fricRes[b][1];
    fricRes[b][1]=fricRes[b][0];fricRes[b][0]=by;fy+=by*bank[b][2];
   }
+  if(!s.burst){fricLP+=fricLPA*(fy-fricLP);fy=fricLP;} // stop bursts keep their snap
   const burstDecay=s.burst?Math.exp(-tInSeg/0.005):1;
   const endFade=tn>0.86?1-0.55*((tn-0.86)/0.14):1;  // natural offset decay
   const onsetFade=Math.min(1,t/0.009);
-  out[i]=(radiated*5.0+ny*nasal*1.4+fy*af*burstDecay*1.05)*endFade*onsetFade;
+  out[i]=(radiated*5.0+ny*nasal*1.4+fy*af*burstDecay*0.8)*endFade*onsetFade;
  }
  // gentle saturation tames burst/resonance transients like a real vocal tract
  for(let i=0;i<n;i++)out[i]=Math.tanh(out[i]*0.55)/0.55;
@@ -398,7 +404,12 @@ function renderUtterance(seq,standalone){
  let peak=0,sum=0;
  for(let i=0;i<n;i++){const a=Math.abs(out[i]);if(a>peak)peak=a;sum+=out[i]*out[i];}
  const rms=Math.sqrt(sum/n)||1e-6;
- const gain=Math.min(0.88/(peak||1),Math.max(0.05,Math.min(12,0.15/rms)));
+ // an isolated fricative (blending practice) is normalised quieter than a
+ // vowel/stop, otherwise RMS matching makes the hiss as loud as the voice
+ const fricShare=standalone?segs.filter(x=>x.af>=0.12&&x.dur>0.05)
+   .reduce((a,x)=>a+x.dur,0)/totalDur:0;
+ const rmsTarget=0.15*(1-0.35*Math.min(1,fricShare*1.6));
+ const gain=Math.min(0.88/(peak||1),Math.max(0.05,Math.min(12,rmsTarget/rms)));
  let peakAfter=0,sumAfter=0,zc=0;
  for(let i=0;i<n;i++){out[i]*=gain;
   const a=Math.abs(out[i]);if(a>peakAfter)peakAfter=a;sumAfter+=out[i]*out[i];
@@ -415,13 +426,15 @@ function renderUtterance(seq,standalone){
    spoken via respellings ("buh") that force the sound, words are spoken as
    themselves, slow blending stays synthesized (precise isolated phonemes),
    and if the device has no English voice everything falls back to synthesis. */
-const RESPELL={a:"ah",b:"buh",c:"kuh",d:"duh",e:"eh",f:"fff",g:"guh",h:"huh",i:"ih",
- j:"juh",k:"kuh",l:"lll",m:"mmm",n:"nnn",o:"oh",p:"puh",q:"kwuh",r:"rrr",s:"sss",
- t:"tuh",u:"uh",v:"vvv",w:"wuh",x:"ks",y:"yuh",z:"zzz"};
+// fricatives use the same short citation form as stops ("buh"): triple
+// letters ("sss") make TTS sustain a long, showy hiss (よし, 2026-12-12)
+const RESPELL={a:"ah",b:"buh",c:"kuh",d:"duh",e:"eh",f:"fuh",g:"guh",h:"huh",i:"ih",
+ j:"juh",k:"kuh",l:"lll",m:"mmm",n:"nnn",o:"oh",p:"puh",q:"kwuh",r:"rrr",s:"suh",
+ t:"tuh",u:"uh",v:"vuh",w:"wuh",x:"ksuh",y:"yuh",z:"zuh"};
 const PH_RESPELL={"æ":"ah","ɛ":"eh","ɪ":"ih","ɒ":"oh","ʌ":"uh","ə":"uh","iː":"ee","uː":"oo",
  "ʊ":"oo","ɔː":"aw","ɑː":"ah","ɜː":"er","eɪ":"ay","aɪ":"eye","əʊ":"oh","aʊ":"ow",
- b:"buh",d:"duh",g:"guh",p:"puh",t:"tuh",k:"kuh",f:"fff",v:"vvv",s:"sss",z:"zzz",
- "ʃ":"shh","ʒ":"zhh","θ":"thh","ð":"thuh",h:"huh",m:"mmm",n:"nnn","ŋ":"ng",
+ b:"buh",d:"duh",g:"guh",p:"puh",t:"tuh",k:"kuh",f:"fuh",v:"vuh",s:"suh",z:"zuh",
+ "ʃ":"shuh","ʒ":"zhuh","θ":"thuh","ð":"the",h:"huh",m:"mmm",n:"nnn","ŋ":"ng",
  l:"lll",r:"rrr",w:"wuh",j:"yuh","tʃ":"chuh","dʒ":"juh"};
 const FEMALE_NAMES=["samantha","zira","aria","jenny","emma","joanna","salli","kendra","amy","nicole","fiona","moira","tessa","veena","karen","catherine","female","google us english","microsoft aria","microsoft jenny"];
 const MALE_NAMES=["david","daniel","alex","fred","matthew","justin","joey","russell","brian","arthur","george","ryan","christopher","eric","male","google uk english male","microsoft david","microsoft christopher"];
@@ -438,8 +451,9 @@ function pickVoice(){
  const want=voiceId==="man"?MALE_NAMES:FEMALE_NAMES; // child = female voice pitched up
  return [...en].sort((a,b)=>score(b,want)-score(a,want))[0];
 }
+const FRIC_SOUNDS=new Set(["f","v","s","z","ʃ","ʒ","θ","ð","h","ks"]);
 let lastTTS=null;
-function speakReal(text){
+function speakReal(text,soft){ // soft = fricative citation, played a little quieter
  if(!("speechSynthesis" in window))return false;
  if(!ttsVoices.length)loadVoices();
  const voice=pickVoice();
@@ -447,12 +461,13 @@ function speakReal(text){
  try{
   speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);
-  u.voice=voice;u.lang=voice.lang;u.volume=1;
+  u.voice=voice;u.lang=voice.lang;u.volume=soft?0.78:1;
   // pitch/rate per character; child has no real TTS voice, so lift a female one
   if(voiceId==="man"){u.pitch=0.72;u.rate=0.9;}
   else if(voiceId==="woman"){u.pitch=1.08;u.rate=0.94;}
   else{u.pitch=1.65;u.rate=0.97;}
-  lastTTS={text,voice:voice.name,lang:voice.lang,pitch:u.pitch,rate:u.rate};
+  if(soft)u.rate*=1.04; // a touch faster = shorter hiss
+  lastTTS={text,voice:voice.name,lang:voice.lang,pitch:u.pitch,rate:u.rate,volume:u.volume};
   speechSynthesis.speak(u);
   return true;
  }catch(e){return false;}
@@ -497,8 +512,8 @@ function playSeq(seq,gap,onEach,wordText){
  return r.dur*1000;
 }
 function playLetterSound(sound,letter){ // "kw"/"ks" are two phonemes
- if(letter&&RESPELL[letter]&&speakReal(RESPELL[letter]))return;
- if(!letter&&PH_RESPELL[sound]&&speakReal(PH_RESPELL[sound]))return;
+ if(letter&&RESPELL[letter]&&speakReal(RESPELL[letter],FRIC_SOUNDS.has(sound)))return;
+ if(!letter&&PH_RESPELL[sound]&&speakReal(PH_RESPELL[sound],FRIC_SOUNDS.has(sound)))return;
  audio();
  const seq=sound==="kw"?["k","w"]:sound==="ks"?["k","s"]:[sound];
  const r=renderUtterance(seq,true);
@@ -579,7 +594,7 @@ function renderMain(){
  const light=i=>{wls.forEach((e,j)=>e.classList.toggle("playing",i===j));};
  wls.forEach((b,i)=>b.onclick=()=>{light(i);
    const ph=w[1][Math.min(i,w[1].length-1)];
-   if(!(PH_RESPELL[ph]&&speakReal(PH_RESPELL[ph])))playPhoneme(ph,audio().currentTime+0.03,true);
+   if(!(PH_RESPELL[ph]&&speakReal(PH_RESPELL[ph],FRIC_SOUNDS.has(ph))))playPhoneme(ph,audio().currentTime+0.03,true);
    setTimeout(()=>light(-1),700);});
  $("blendBtn").onclick=()=>{
   const ms=playSeq(w[1],0.28,i=>light(Math.min(i,wls.length-1)));
