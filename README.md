@@ -17,9 +17,10 @@ with Web Audio formant synthesis — no audio files, no text-to-speech.
 
 ## How the voice works
 
-A sawtooth glottal source runs through a bank of three band-pass filters set
-to the vowel's formants (F1/F2/F3). Consonants are built from filtered noise
-(fricatives, stop bursts), low murmurs (nasals, voicing) and formant glides
-(liquids, w/y). Diphthongs glide the formants between two vowel targets.
+A Klatt-style cascade formant synthesizer renders each utterance sample by
+sample: an LF glottal pulse with jitter, shimmer and breath noise drives five
+cascade resonators (F1–F5), formant targets glide across phoneme boundaries
+(coarticulation), and stops get a closure, burst and aspiration shaped by the
+following vowel. A thin room reverb and loudness normalisation finish it.
 
 Single HTML file, no dependencies. Data stays in your browser (localStorage).

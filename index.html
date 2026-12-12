@@ -124,12 +124,25 @@ const LV4=[
 ["book",["b","ʊ","k"],"📖","ほん",["b","oo","k"]],["duck",["d","ʌ","k"],"🦆","あひる",["d","u","ck"]]];
 const LEVELS=[null,LV2,LV3,LV4];
 
-/* ================= voice synthesis (formant) ================= */
-// three voices: f0 = fundamental Hz, fs = formant scale (vocal tract length)
+/* ================= voice synthesis (Klatt-style cascade formant) =================
+   Naturalness comes from the source + tract model, not from steady oscillators:
+   - LF-style glottal flow pulse (skewed, sharp closure) differentiated = voice source
+   - per-period jitter / shimmer + slow F0 random walk + declination contour
+   - breath noise mixed into the tract, modulated by glottal open phase
+   - 5-resonator CASCADE tract (F1..F5) with bandwidths, radiation characteristic
+   - formant targets smoothed across segment boundaries (coarticulation / loci)
+   - stops: closure voicing bar -> burst -> aspiration through the NEXT vowel's tract
+   - fricatives: shaped noise through a place resonator, voicing bar if voiced
+   The whole utterance is rendered sample-by-sample into an AudioBuffer, then
+   loudness-normalised (RMS target, peak capped) and played through a thin room
+   reverb + gentle compressor. No audio files, no TTS. */
+// three voices: f0 fundamental, fs formant scale (tract length), oq open quotient
+// (higher = breathier), breath aspiration amount, tilt source lowpass Hz,
+// bw bandwidth scale (child tract = wider bandwidths), f45 fixed upper formants
 const VOICES={
- man:  {f0:105, fs:0.95, face:"👨", ja:"おとうさん", en:"Man"},
- woman:{f0:198, fs:1.13, face:"👩", ja:"おかあさん", en:"Woman"},
- child:{f0:300, fs:1.34, face:"🧒", ja:"こども",     en:"Child"}};
+ man:  {f0:105, fs:0.95, oq:0.56, breath:0.30, tilt:2400, bw:1.00, f45:[3350,3850], face:"👨", ja:"おとうさん", en:"Man"},
+ woman:{f0:198, fs:1.13, oq:0.65, breath:0.52, tilt:3300, bw:1.15, f45:[3850,4550], face:"👩", ja:"おかあさん", en:"Woman"},
+ child:{f0:300, fs:1.34, oq:0.71, breath:0.68, tilt:4200, bw:1.38, f45:[4600,5450], face:"🧒", ja:"こども",     en:"Child"}};
 let voiceId=localStorage.getItem("phonicsmaster.voice.v1")||"woman";
 if(!VOICES[voiceId])voiceId="woman";
 // vowel formants F1,F2,F3 (adult reference Hz); diphthongs have [start,end]
@@ -137,36 +150,47 @@ const VOWELS={
  "æ":[660,1720,2490],"ɛ":[530,1840,2480],"ɪ":[440,1800,2570],"ɒ":[570,840,2410],
  "ʌ":[640,1190,2390],"ə":[500,1500,2500],"iː":[270,2290,3010],"uː":[300,870,2240],
  "ʊ":[440,1020,2240],"ɔː":[590,880,2540],"ɑː":[730,940,2600],"ɜː":[490,1350,1690],
- "eɪ":[[530,1840,2480],[440,2000,2600]],"aɪ":[[730,1090,2440],[440,1800,2570]],
+ "eɪ":[[530,1840,2480],[430,2020,2620]],"aɪ":[[730,1090,2440],[430,1830,2600]],
  "əʊ":[[500,1500,2500],[300,870,2240]],"aʊ":[[730,1090,2440],[440,1020,2240]]};
-const STOPS={b:[1,700],d:[1,1800],g:[1,1200],p:[0,900],t:[0,2200],k:[0,1500]}; // [voiced,burstHz]
-const FRICS={f:[0,4200,"highpass"],v:[1,4200,"highpass"],s:[0,5800,"highpass"],z:[1,5800,"highpass"],
- "ʃ":[0,2600,"bandpass"],"ʒ":[1,2600,"bandpass"],"θ":[0,6500,"highpass"],"ð":[1,5500,"highpass"]};
-const NASALS={m:[250,950],n:[250,1400],"ŋ":[250,2300]};
-const LIQUIDS={l:[360,1300,2700],r:[470,1300,1600]};
-let AC=null,master=null,noiseBuf=null,analyser=null,lastPlay=null;
+const LONG_V=new Set(["iː","uː","ɔː","ɑː","ɜː","eɪ","aɪ","əʊ","aʊ"]);
+const STOPS={b:[1,"lab"],d:[1,"alv"],g:[1,"vel"],p:[0,"lab"],t:[0,"alv"],k:[0,"vel"]};
+// frication: [voiced, resonatorHz, bandwidth, amp, preEmphasis]
+const FRICS={f:[0,5600,2600,0.34,0.85],v:[1,5200,2400,0.26,0.8],s:[0,6200,1700,0.62,0.9],z:[1,5800,1700,0.46,0.85],
+ "ʃ":[0,2750,1150,0.6,0.45],"ʒ":[1,2600,1150,0.44,0.4],"θ":[0,6200,2800,0.26,0.85],"ð":[1,5400,2600,0.2,0.8]};
+const NASALS={m:[250,950,2200],n:[250,1400,2500],"ŋ":[250,2300,2700]};
+const LIQUIDS={l:[360,1300,2700],r:[470,1300,1620]};
+const GLIDES={w:[300,700,2200],j:[250,2300,3000]};
+const VOICED_C=new Set(["b","d","g","v","z","ʒ","ð","m","n","ŋ","l","r","w","j","dʒ"]);
+let AC=null,master=null,analyser=null,lastPlay=null,lastStats=null;
 function audio(){
  if(AC){if(AC.state==="suspended")AC.resume();return AC;}
  AC=new (window.AudioContext||window.webkitAudioContext)();
  const comp=AC.createDynamicsCompressor();
- comp.threshold.value=-14;comp.ratio.value=6;
+ comp.threshold.value=-18;comp.knee.value=18;comp.ratio.value=3;
+ comp.attack.value=0.003;comp.release.value=0.25;
  analyser=AC.createAnalyser();analyser.fftSize=2048;
- master=AC.createGain();master.gain.value=0.9;
- master.connect(comp);comp.connect(analyser);analyser.connect(AC.destination);
- noiseBuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);
- const d=noiseBuf.getChannelData(0);
- for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ master=AC.createGain();master.gain.value=0.92;
+ master.connect(comp);                       // dry
+ const conv=AC.createConvolver();conv.buffer=roomIR(0.5,2.6);
+ const wet=AC.createGain();wet.gain.value=0.09;   // thin room, not a hall
+ master.connect(conv);conv.connect(wet);wet.connect(comp);
+ comp.connect(analyser);analyser.connect(AC.destination);
  return AC;
 }
-function glottal(t,dur,f0a,f0b){
- const o=AC.createOscillator();o.type="sawtooth";
- o.frequency.setValueAtTime(f0a,t);
- o.frequency.exponentialRampToValueAtTime(Math.max(50,f0b),t+dur);
- const lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=3200;lp.Q.value=0.4;
- o.connect(lp);o.start(t);o.stop(t+dur+0.05);
- return lp;
+function roomIR(dur,decay){ // dark exponential-decay noise impulse
+ const sr=AC.sampleRate,len=Math.floor(sr*dur);
+ const buf=AC.createBuffer(2,len,sr);
+ for(let ch=0;ch<2;ch++){
+  const d=buf.getChannelData(ch);let lp=0;
+  for(let i=0;i<len;i++){
+   const w=Math.random()*2-1;
+   lp+=0.32*(w-lp);                            // darken the tail
+   d[i]=lp*Math.pow(1-i/len,decay);
+  }
+ }
+ return buf;
 }
-function env(t,dur,peak,attack){
+function env(t,dur,peak,attack){ // only used by the quiz jingle now
  const g=AC.createGain();
  g.gain.setValueAtTime(0.0001,t);
  g.gain.exponentialRampToValueAtTime(peak,t+(attack||0.025));
@@ -174,125 +198,219 @@ function env(t,dur,peak,attack){
  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
  g.connect(master);return g;
 }
-// voiced segment through formant bank; formants may glide fFrom->fTo
-function voiced(t,dur,fFrom,fTo,peak){
- const v=VOICES[voiceId];
- const src=glottal(t,dur,v.f0*1.06,v.f0*0.92);
- const out=env(t,dur,peak||0.85);
- const gains=[1,0.55,0.22];
- for(let i=0;i<3;i++){
-  const bp=AC.createBiquadFilter();bp.type="bandpass";
-  bp.Q.value=i===0?7:10;
-  bp.frequency.setValueAtTime(fFrom[i]*v.fs,t);
-  if(fTo)bp.frequency.exponentialRampToValueAtTime(fTo[i]*v.fs,t+dur);
-  const g=AC.createGain();g.gain.value=gains[i];
-  src.connect(bp);bp.connect(g);g.connect(out);
+/* ---- segment builder: phonemes -> tract-parameter targets with context ---- */
+function vowelF(ph){const v=VOICES[voiceId],F=VOWELS[ph];
+ const base=Array.isArray(F[0])?F[0]:F;
+ return [base[0]*v.fs,base[1]*v.fs,base[2]*v.fs,v.f45[0],v.f45[1]];}
+function vowelFEnd(ph){const v=VOICES[voiceId],F=VOWELS[ph];
+ if(!Array.isArray(F[0]))return vowelF(ph);
+ return [F[1][0]*v.fs,F[1][1]*v.fs,F[1][2]*v.fs,v.f45[0],v.f45[1]];}
+function locusF(place,nextF){ // formant loci: where transitions aim from a closure
+ const v=VOICES[voiceId];let f2,f3;
+ if(place==="lab"){f2=720;f3=2200;}
+ else if(place==="alv"){f2=1700;f3=2600;}
+ else{const front=nextF[1]/v.fs>1500;f2=front?2300:1200;f3=front?2720:2300;} // velar pinch
+ return [380*v.fs,f2*v.fs,f3*v.fs,v.f45[0],v.f45[1]];
+}
+function seg(dur,F,o){return Object.assign(
+ {dur,F,av:0,ah:0,af:0,ff:3000,fbw:1200,pre:0.6,nasal:0,tauF:0.035,tauA:0.012},o||{});}
+function buildSegments(seq,standalone){
+ const v=VOICES[voiceId],segs=[],starts=[];
+ const schwa=vowelF("ə");
+ const nextVowelF=i=>{for(let j=i+1;j<seq.length;j++)if(VOWELS[seq[j]])return vowelF(seq[j]);return schwa;};
+ const prevVowelF=i=>{for(let j=i-1;j>=0;j--)if(VOWELS[seq[j]])return vowelFEnd(seq[j]);return schwa;};
+ seq.forEach((ph,i)=>{
+  starts.push(segs.reduce((a,s)=>a+s.dur,0));
+  const last=i===seq.length-1,first=i===0,nv=nextVowelF(i);
+  if(VOWELS[ph]){
+   let dur=standalone?0.48:(LONG_V.has(ph)?0.30:0.22);
+   if(!standalone&&seq[i+1]&&VOICED_C.has(seq[i+1]))dur+=0.045; // vowel longer before voiced C
+   if(!standalone&&last)dur+=0.06;
+   if(Array.isArray(VOWELS[ph][0])){ // diphthong: hold start, glide late
+    segs.push(seg(dur*0.55,vowelF(ph),{av:0.95,ah:v.breath*0.22,tauF:0.05}));
+    segs.push(seg(dur*0.45,vowelFEnd(ph),{av:0.92,ah:v.breath*0.22,tauF:0.07}));
+   }else segs.push(seg(dur,vowelF(ph),{av:0.95,ah:v.breath*0.22}));
+   return;
+  }
+  if(STOPS[ph]){
+   const[vd,place]=STOPS[ph],loc=locusF(place,nv);
+   const burstHz={lab:1100,alv:3800,vel:2300}[place];
+   segs.push(seg(first?0.05:0.065,loc,{av:vd?0.16:0,tauF:0.025,tauA:0.008})); // closure (+voicing bar)
+   segs.push(seg(0.012,loc,{af:vd?0.32:0.46,ff:burstHz,fbw:place==="alv"?2200:1300,pre:0.7,tauA:0.002})); // burst
+   const asp=vd?0.014:(last&&!standalone?0.03:0.06);                          // VOT / aspiration
+   segs.push(seg(asp,nv,{ah:vd?0.3:0.62,tauF:0.02,tauA:0.006}));
+   return;
+  }
+  if(ph==="tʃ"||ph==="dʒ"){
+   const vd=ph==="dʒ",loc=locusF("alv",nv);
+   segs.push(seg(0.05,loc,{av:vd?0.16:0,tauA:0.008}));
+   segs.push(seg(standalone?0.2:(vd?0.14:0.17),nv,
+    {af:0.58,ff:2750,fbw:1150,pre:0.45,av:vd?0.24:0,tauA:0.01}));
+   return;
+  }
+  if(FRICS[ph]){
+   const[vd,ff,fbw,amp,pre]=FRICS[ph];
+   let dur=standalone?0.38:(ph==="ʃ"||ph==="ʒ"?0.17:ph==="s"||ph==="z"?0.15:0.125);
+   if(!standalone&&last)dur+=0.04;
+   if(vd)dur*=0.85;
+   // tract already shaped for the next vowel while noise flows (coarticulation)
+   segs.push(seg(dur,nv,{af:amp,ff,fbw,pre,av:vd?0.26:0,ah:vd?0.1:0.05,tauA:0.018}));
+   return;
+  }
+  if(ph==="h"){ // breath through the following vowel's tract, voicing fades in
+   const target=standalone?vowelF("æ"):nv;
+   segs.push(seg(standalone?0.16:0.09,target,{ah:0.95,av:0.06,tauF:0.03,tauA:0.02}));
+   if(standalone)segs.push(seg(0.36,target,{av:0.95,ah:v.breath*0.3,tauF:0.05}));
+   return;
+  }
+  if(NASALS[ph]){
+   const F=NASALS[ph];
+   segs.push(seg(standalone?0.3:(last?0.13:0.1),
+    [F[0]*v.fs,F[1]*v.fs,F[2]*v.fs,v.f45[0],v.f45[1]],
+    {av:0.8,nasal:1,ah:v.breath*0.12,tauF:0.03}));
+   return;
+  }
+  if(LIQUIDS[ph]||GLIDES[ph]){
+   const F=(LIQUIDS[ph]||GLIDES[ph]);
+   segs.push(seg(standalone?0.3:0.095,
+    [F[0]*v.fs,F[1]*v.fs,F[2]*v.fs,v.f45[0],v.f45[1]],
+    {av:0.88,ah:v.breath*0.18,tauF:0.055})); // long formant glide = the sound itself
+   return;
+  }
+  segs.push(seg(0.1,schwa,{av:0.5}));
+ });
+ // citation-form release: standalone consonant gets a short natural schwa
+ const lastPh=seq[seq.length-1];
+ if(standalone&&!VOWELS[lastPh]&&lastPh!=="h"){
+  const weak=!!FRICS[lastPh];
+  segs.push(seg(weak?0.14:0.24,schwa,{av:weak?0.4:0.62,ah:v.breath*0.25,tauF:0.045}));
  }
- // a little direct body so it doesn't sound hollow
- const dg=AC.createGain();dg.gain.value=0.12;src.connect(dg);dg.connect(out);
- return out;
+ return{segs,starts};
 }
-function noise(t,dur,type,freq,peak,q){
- const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;
- s.playbackRate.value=0.9+Math.random()*0.2;
- const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q||0.8;
- const out=env(t,dur,peak,0.012);
- s.connect(f);f.connect(out);s.start(t);s.stop(t+dur+0.05);
- return out;
+/* ---- sample renderer ---- */
+function resonCoeffs(F,BW,sr){ // Klatt resonator
+ const R=Math.exp(-Math.PI*BW/sr),B=2*R*Math.cos(2*Math.PI*F/sr),C=-R*R;
+ return[1-B-C,B,C];
 }
-function murmur(t,dur,formants,peak){ // nasal / voicing bar
- const v=VOICES[voiceId];
- const src=glottal(t,dur,v.f0,v.f0*0.95);
- const lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=600*v.fs;
- const out=env(t,dur,peak||0.5,0.02);
- src.connect(lp);lp.connect(out);
- const bp=AC.createBiquadFilter();bp.type="bandpass";bp.Q.value=6;
- bp.frequency.value=formants[1]*v.fs;
- const g=AC.createGain();g.gain.value=0.25;
- src.connect(bp);bp.connect(g);g.connect(out);
+function renderUtterance(seq,standalone){
+ audio();
+ const v=VOICES[voiceId],sr=AC.sampleRate;
+ const{segs,starts}=buildSegments(seq,standalone);
+ const totalDur=segs.reduce((a,s)=>a+s.dur,0);
+ const n=Math.floor((totalDur+0.07)*sr); // + tail for resonator decay
+ const buf=AC.createBuffer(1,n,sr),out=buf.getChannelData(0);
+ // smoothed parameter state, initialised on the first target (no opening sweep)
+ const F=[...segs[0].F];let av=0,ah=0,af=0,ff=segs[0].ff,fbw=segs[0].fbw,pre=segs[0].pre,nasal=0;
+ const res=Array.from({length:5},()=>[0,0]);       // cascade state [y1,y2]
+ let fricRes=[0,0],nasRes=[0,0],prevCascade=0,prevNoise=0,tiltState=0;
+ const tiltA=1-Math.exp(-2*Math.PI*v.tilt/sr);
+ let phase=Math.random(),prevFlow=0;
+ let periodJitter=1,shimmer=1,walk=0;              // micro-prosody state
+ const bwBase=[0,95,140,230,320];
+ for(let i=0;i<n;i++){
+  const t=i/sr;
+  let si=0,acc=0;
+  while(si<segs.length-1&&t>=acc+segs[si].dur){acc+=segs[si].dur;si++;}
+  const s=segs[si],pastEnd=t>=totalDur;
+  const kF=1-Math.exp(-1/(s.tauF*sr)),kA=1-Math.exp(-1/(s.tauA*sr));
+  for(let j=0;j<5;j++)F[j]+=(s.F[j]-F[j])*kF;
+  av+=((pastEnd?0:s.av)-av)*kA; ah+=((pastEnd?0:s.ah)-ah)*kA;
+  af+=((pastEnd?0:s.af)-af)*kA; nasal+=((pastEnd?0:s.nasal)-nasal)*kA;
+  ff+=(s.ff-ff)*kF; fbw+=(s.fbw-fbw)*kF; pre+=(s.pre-pre)*kF;
+  // F0: declination contour (rise-fall citation shape) x jitter x slow walk
+  const tn=Math.min(1,t/totalDur);
+  const contour=1.05+0.05*Math.sin(Math.PI*Math.min(1,tn*1.15))-0.17*tn*tn;
+  walk+=(Math.random()-0.5)*0.0006;walk*=0.9995;
+  const f0=v.f0*contour*periodJitter*(1+walk);
+  phase+=f0/sr;
+  if(phase>=1){phase-=1;
+   periodJitter=1+(Math.random()-0.5)*0.014;        // ~0.7% jitter
+   shimmer=1+(Math.random()-0.5)*0.07;}             // ~3.5% shimmer
+  // LF-style glottal flow: skewed pulse, sharp closure; source = its derivative
+  let flow=0;
+  if(phase<v.oq)flow=Math.pow(Math.sin(Math.PI*Math.pow(phase/v.oq,1.7)),1.25);
+  let src=(flow-prevFlow)*shimmer;prevFlow=flow;
+  tiltState+=tiltA*(src-tiltState);src=tiltState;   // spectral tilt (darkness)
+  const noise=Math.random()*2-1;
+  const breath=noise*ah*(0.35+0.65*flow)*0.5;       // breath rides the open phase
+  let x=av*src*2.6+breath;
+  // cascade tract F1..F5
+  for(let j=0;j<5;j++){
+   const bw=(j===0?55+F[0]*0.07:bwBase[j])*v.bw;
+   const[A,B,C]=resonCoeffs(Math.min(F[j],sr*0.46),bw,sr);
+   const y=A*x+B*res[j][0]+C*res[j][1];
+   res[j][1]=res[j][0];res[j][0]=y;x=y;
+  }
+  const cascade=x*(1-nasal*0.55);
+  const radiated=cascade-0.85*prevCascade;prevCascade=cascade; // lip radiation
+  // nasal branch: murmur resonance in parallel
+  const[na,nb,nc]=resonCoeffs(250*v.fs,90*v.bw,sr);
+  const ny=na*(av*src*2.6)+nb*nasRes[0]+nc*nasRes[1];
+  nasRes[1]=nasRes[0];nasRes[0]=ny;
+  // frication branch: pre-emphasised noise through place resonator
+  const fricIn=(noise-pre*prevNoise);prevNoise=noise;
+  const[fa,fb,fc]=resonCoeffs(Math.min(ff,sr*0.46),fbw,sr);
+  const fy=fa*fricIn+fb*fricRes[0]+fc*fricRes[1];
+  fricRes[1]=fricRes[0];fricRes[0]=fy;
+  out[i]=radiated*5.0+ny*nasal*1.4+fy*af*1.15;
+ }
+ // loudness: RMS target with peak cap (even loudness, never clips)
+ let peak=0,sum=0;
+ for(let i=0;i<n;i++){const a=Math.abs(out[i]);if(a>peak)peak=a;sum+=out[i]*out[i];}
+ const rms=Math.sqrt(sum/n)||1e-6;
+ const gain=Math.min(0.88/(peak||1),Math.max(0.3,Math.min(12,0.15/rms)));
+ let peakAfter=0,sumAfter=0,zc=0;
+ for(let i=0;i<n;i++){out[i]*=gain;
+  const a=Math.abs(out[i]);if(a>peakAfter)peakAfter=a;sumAfter+=out[i]*out[i];
+  if(i&&((out[i]>=0)!==(out[i-1]>=0)))zc++;}
+ lastStats={voice:voiceId,f0:v.f0,dur:+totalDur.toFixed(3),
+  peakBefore:+peak.toFixed(3),peakAfter:+peakAfter.toFixed(3),
+  rmsAfter:+Math.sqrt(sumAfter/n).toFixed(4),zcr:Math.round(zc/totalDur)};
+ return{buf,dur:totalDur,starts};
+}
+function playBuffer(rendered,when){
+ const src=AC.createBufferSource();src.buffer=rendered.buf;
+ src.connect(master);src.start(when);
+ return rendered.dur;
+}
+function noteLastPlay(seq){
+ const v=VOICES[voiceId],ph=seq[seq.length-1];
+ lastPlay={ph,voice:voiceId,f0:v.f0,
+  formants:VOWELS[ph]?vowelF(ph).slice(0,3).map(Math.round):undefined};
 }
 // play one phoneme at time t, returns duration used
 function playPhoneme(ph,t,standalone){
- const v=VOICES[voiceId];
- if(VOWELS[ph]){
-  const F=VOWELS[ph],dur=standalone?0.5:0.3;
-  if(Array.isArray(F[0]))voiced(t,dur,F[0],F[1],0.85);
-  else voiced(t,dur,F,null,0.85);
-  lastPlay={ph,voice:voiceId,f0:v.f0,formants:(Array.isArray(F[0])?F[0]:F).map(x=>Math.round(x*v.fs))};
-  return dur;
- }
- if(STOPS[ph]){
-  const[voicedStop,burst]=STOPS[ph];
-  if(voicedStop)murmur(t,0.06,[250,1000],0.35);
-  noise(t+0.055,0.035,"bandpass",burst*v.fs,voicedStop?0.5:0.7,1.2);
-  if(!voicedStop)noise(t+0.07,0.07,"highpass",3000,0.22); // aspiration
-  let dur=voicedStop?0.1:0.15;
-  if(standalone){voiced(t+dur,0.22,VOWELS["ə"],null,0.55);dur+=0.22;} // ブッ release
-  lastPlay={ph,voice:voiceId,f0:v.f0,burst:Math.round(burst*v.fs)};
-  return dur;
- }
- if(FRICS[ph]){
-  const[voicedF,freq,type]=FRICS[ph],dur=standalone?0.42:0.24;
-  noise(t,dur,type,freq,ph==="θ"||ph==="ð"?0.3:0.55,type==="bandpass"?0.9:0.7);
-  if(voicedF)murmur(t,dur,[250,1100],0.3);
-  lastPlay={ph,voice:voiceId,f0:v.f0,noiseHz:freq};
-  return dur;
- }
- if(ph==="h"){
-  const dur=standalone?0.4:0.16,F=VOWELS["æ"];
-  for(let i=0;i<3;i++)noise(t,dur,"bandpass",F[i]*v.fs,0.32-i*0.08,7);
-  if(standalone)voiced(t+dur*0.55,0.3,F,null,0.6);
-  lastPlay={ph,voice:voiceId,f0:v.f0};
-  return standalone?dur*0.55+0.3:dur;
- }
- if(NASALS[ph]){
-  const dur=standalone?0.34:0.18;
-  murmur(t,dur,NASALS[ph],0.6);
-  if(standalone)voiced(t+dur*0.7,0.2,VOWELS["ə"],null,0.45);
-  lastPlay={ph,voice:voiceId,f0:v.f0};
-  return standalone?dur*0.7+0.2:dur;
- }
- if(LIQUIDS[ph]){
-  const dur=standalone?0.36:0.17;
-  voiced(t,dur,LIQUIDS[ph],standalone?VOWELS["ə"]:null,0.7);
-  lastPlay={ph,voice:voiceId,f0:v.f0,formants:LIQUIDS[ph].map(x=>Math.round(x*v.fs))};
-  return dur;
- }
- if(ph==="w"||ph==="j"){
-  const from=ph==="w"?[300,700,2200]:[250,2300,3000];
-  const dur=standalone?0.36:0.13;
-  voiced(t,dur,from,standalone?VOWELS["ə"]:null,0.7);
-  lastPlay={ph,voice:voiceId,f0:v.f0};
-  return dur;
- }
- if(ph==="tʃ"||ph==="dʒ"){
-  const voicedA=ph==="dʒ";
-  if(voicedA)murmur(t,0.05,[250,1000],0.35);
-  noise(t+0.05,0.2,"bandpass",2600,0.55,0.9);
-  if(voicedA)murmur(t+0.05,0.2,[250,1100],0.3);
-  let dur=0.26;
-  if(standalone){voiced(t+dur,0.22,VOWELS["ə"],null,0.55);dur+=0.22;}
-  lastPlay={ph,voice:voiceId,f0:v.f0};
-  return dur;
- }
- return 0.1;
+ audio();
+ const r=renderUtterance([ph],standalone);
+ noteLastPlay([ph]);
+ return playBuffer(r,t);
 }
-// sequence like ["k","æ","t"]; gap stretches sounds apart for blending practice
+// sequence like ["k","æ","t"]; wide gap = blending practice (isolated sounds),
+// narrow gap = one continuous utterance with coarticulation
 function playSeq(seq,gap,onEach){
  audio();
- let t=AC.currentTime+0.03;const start=t;
- seq.forEach((ph,i)=>{
-  const dur=playPhoneme(ph,t,false);
-  if(onEach)setTimeout(()=>onEach(i),Math.max(0,(t-start)*1000));
-  t+=dur+(gap||0);
- });
- return (t-start)*1000;
+ const t0=AC.currentTime+0.03;
+ if(gap&&gap>0.1){
+  let t=t0;
+  seq.forEach((ph,i)=>{
+   const dur=playPhoneme(ph,t,true);
+   if(onEach)setTimeout(()=>onEach(i),Math.max(0,(t-t0)*1000));
+   t+=dur+gap;
+  });
+  return (t-t0)*1000;
+ }
+ const r=renderUtterance(seq,false);
+ noteLastPlay(seq);
+ playBuffer(r,t0);
+ if(onEach)r.starts.forEach((s,i)=>setTimeout(()=>onEach(i),s*1000));
+ return r.dur*1000;
 }
 function playLetterSound(sound){ // "kw"/"ks" are two phonemes
  audio();
  const seq=sound==="kw"?["k","w"]:sound==="ks"?["k","s"]:[sound];
- let t=AC.currentTime+0.03;
- seq.forEach((ph,i)=>{t+=playPhoneme(ph,t,i===seq.length-1)+0.02;});
+ const r=renderUtterance(seq,true);
+ noteLastPlay(seq);
+ playBuffer(r,AC.currentTime+0.03);
 }
 function jingle(ok){
  audio();const t=AC.currentTime+0.02;
@@ -443,6 +561,8 @@ renderChrome();renderMain();
 window.__phonics={VOICES,VOWELS,LETTERS,playLetterSound,playSeq,
  setVoice:id=>{voiceId=id;renderChrome();},
  get lastPlay(){return lastPlay;},
+ get lastStats(){return lastStats;},
+ renderStats:(seq,sa)=>{renderUtterance(seq,sa);return lastStats;},
  get analyser(){return analyser;},
  audio};
 </script>
