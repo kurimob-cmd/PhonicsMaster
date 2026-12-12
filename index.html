@@ -18,7 +18,8 @@ header{text-align:center;padding:8px 0 2px}
 h1{margin:0;font-size:30px;letter-spacing:.02em}
 h1 .en{color:#ff7b54}
 .sub{font-size:13px;color:#8a7466;margin:2px 0 8px}
-.topbar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:6px 0}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
+.starbadge{background:#fff;border:3px solid #ffd54f;border-radius:999px;padding:4px 16px;font-weight:bold;font-size:16px}
 .langbtn{background:#fff;border:3px solid #b3d9ff;border-radius:999px;padding:4px 14px;font-weight:bold;font-size:14px;cursor:pointer;color:#4a3b31}
 .voices{display:flex;gap:8px;justify-content:center;margin:10px 0}
 .voice{flex:1;max-width:150px;background:#fff;border:4px solid #e8ddd2;border-radius:20px;padding:8px 4px;font-size:15px;font-weight:bold;cursor:pointer;color:#4a3b31}
@@ -69,6 +70,7 @@ footer a{color:#4db6e2}
 <div class="sub" id="sub"></div>
 </header>
 <div class="topbar">
+<div class="starbadge" id="starBadge">⭐ 0</div>
 <button class="langbtn" id="langBtn">EN</button>
 </div>
 <div class="voices" id="voices"></div>
@@ -138,9 +140,9 @@ const LEVELS=[null,LV2,LV3,LV4];
 // (higher = breathier), breath aspiration amount, tilt source lowpass Hz,
 // bw bandwidth scale (child tract = wider bandwidths), f45 fixed upper formants
 const VOICES={
- man:  {f0:105, fs:0.95, oq:0.56, breath:0.30, tilt:2400, bw:1.00, f45:[3350,3850], face:"👨", ja:"おとうさん", en:"Man"},
- woman:{f0:198, fs:1.13, oq:0.65, breath:0.52, tilt:3300, bw:1.15, f45:[3850,4550], face:"👩", ja:"おかあさん", en:"Woman"},
- child:{f0:300, fs:1.34, oq:0.71, breath:0.68, tilt:4200, bw:1.38, f45:[4600,5450], face:"🧒", ja:"こども",     en:"Child"}};
+ man:  {f0:108, fs:0.96, fs3:[0.94,0.97,1.00], oq:0.54, breath:0.26, tilt:2200, bw:1.00, jit:0.006, creak:0.55, f45:[3300,3800], face:"👨", ja:"おとうさん", en:"Man"},
+ woman:{f0:196, fs:1.13, fs3:[1.16,1.12,1.08], oq:0.64, breath:0.48, tilt:3200, bw:1.16, jit:0.008, creak:0.35, f45:[3850,4550], face:"👩", ja:"おかあさん", en:"Woman"},
+ child:{f0:298, fs:1.34, fs3:[1.46,1.36,1.26], oq:0.70, breath:0.62, tilt:4100, bw:1.40, jit:0.011, creak:0.25, f45:[4600,5450], face:"🧒", ja:"こども",     en:"Child"}};
 let voiceId=localStorage.getItem("phonicsmaster.voice.v1")||"woman";
 if(!VOICES[voiceId])voiceId="woman";
 // vowel formants F1,F2,F3 (adult reference Hz); diphthongs have [start,end]
@@ -197,21 +199,21 @@ function env(t,dur,peak,attack){ // only used by the quiz jingle now
  g.connect(master);return g;
 }
 /* ---- segment builder: phonemes -> tract-parameter targets with context ---- */
-function vowelF(ph){const v=VOICES[voiceId],F=VOWELS[ph];
- const base=Array.isArray(F[0])?F[0]:F;
- return [base[0]*v.fs,base[1]*v.fs,base[2]*v.fs,v.f45[0],v.f45[1]];}
-function vowelFEnd(ph){const v=VOICES[voiceId],F=VOWELS[ph];
- if(!Array.isArray(F[0]))return vowelF(ph);
- return [F[1][0]*v.fs,F[1][1]*v.fs,F[1][2]*v.fs,v.f45[0],v.f45[1]];}
+function scaleF(F){const v=VOICES[voiceId];
+ return [F[0]*v.fs3[0],F[1]*v.fs3[1],F[2]*v.fs3[2],v.f45[0],v.f45[1]];}
+function vowelF(ph){const F=VOWELS[ph];
+ return scaleF(Array.isArray(F[0])?F[0]:F);}
+function vowelFEnd(ph){const F=VOWELS[ph];
+ return Array.isArray(F[0])?scaleF(F[1]):vowelF(ph);}
 function locusF(place,nextF){ // formant loci: where transitions aim from a closure
  const v=VOICES[voiceId];let f2,f3;
- if(place==="lab"){f2=720;f3=2200;}
- else if(place==="alv"){f2=1700;f3=2600;}
- else{const front=nextF[1]/v.fs>1500;f2=front?2300:1200;f3=front?2720:2300;} // velar pinch
- return [380*v.fs,f2*v.fs,f3*v.fs,v.f45[0],v.f45[1]];
+ if(place==="lab"){f2=800;f3=2150;}
+ else if(place==="alv"){f2=1800;f3=2650;}
+ else{const front=nextF[1]/v.fs>1500;f2=front?2350:1250;f3=front?2750:2350;} // velar pinch
+ return [260*v.fs3[0],f2*v.fs3[1],f3*v.fs3[2],v.f45[0],v.f45[1]];
 }
 function seg(dur,F,o){return Object.assign(
- {dur,F,av:0,ah:0,af:0,ff:3000,fbw:1200,pre:0.6,nasal:0,tauF:0.035,tauA:0.012},o||{});}
+ {dur,F,av:0,ah:0,af:0,ff:3000,fbw:1200,pre:0.6,nasal:0,zero:0,zeroD:0,burst:0,tauF:0.035,tauA:0.012},o||{});}
 function buildSegments(seq,standalone){
  const v=VOICES[voiceId],segs=[],starts=[];
  const schwa=vowelF("ə");
@@ -221,9 +223,10 @@ function buildSegments(seq,standalone){
   starts.push(segs.reduce((a,s)=>a+s.dur,0));
   const last=i===seq.length-1,first=i===0,nv=nextVowelF(i);
   if(VOWELS[ph]){
-   let dur=standalone?0.48:(LONG_V.has(ph)?0.30:0.22);
-   if(!standalone&&seq[i+1]&&VOICED_C.has(seq[i+1]))dur+=0.045; // vowel longer before voiced C
-   if(!standalone&&last)dur+=0.06;
+   let dur=standalone?(LONG_V.has(ph)?0.46:0.40):(LONG_V.has(ph)?0.27:0.195);
+   if(!standalone&&seq[i+1]&&VOICED_C.has(seq[i+1]))dur+=0.05; // vowel longer before voiced C
+   if(!standalone&&seq[i+1]&&!VOICED_C.has(seq[i+1]))dur-=0.02; // clipped before voiceless C
+   if(!standalone&&last)dur+=0.07;
    if(Array.isArray(VOWELS[ph][0])){ // diphthong: hold start, glide late
     segs.push(seg(dur*0.55,vowelF(ph),{av:0.95,ah:v.breath*0.22,tauF:0.05}));
     segs.push(seg(dur*0.45,vowelFEnd(ph),{av:0.92,ah:v.breath*0.22,tauF:0.07}));
@@ -234,8 +237,8 @@ function buildSegments(seq,standalone){
    const[vd,place]=STOPS[ph],loc=locusF(place,nv);
    const burstHz={lab:1100,alv:3800,vel:2300}[place];
    segs.push(seg(first?0.05:0.065,loc,{av:vd?0.16:0,tauF:0.025,tauA:0.008})); // closure (+voicing bar)
-   segs.push(seg(0.012,loc,{af:vd?0.32:0.46,ff:burstHz,fbw:place==="alv"?2200:1300,pre:0.7,tauA:0.002})); // burst
-   const asp=vd?0.014:(last&&!standalone?0.03:0.06);                          // VOT / aspiration
+   segs.push(seg(0.014,loc,{af:vd?0.2:0.3,ff:burstHz,fbw:place==="alv"?2200:1300,pre:0.7,burst:1,tauA:0.0015})); // burst
+   const asp=vd?0.016:(last&&!standalone?0.035:0.055);                          // VOT / aspiration
    segs.push(seg(asp,nv,{ah:vd?0.3:0.62,tauF:0.02,tauA:0.006}));
    return;
   }
@@ -248,7 +251,7 @@ function buildSegments(seq,standalone){
   }
   if(FRICS[ph]){
    const[vd,ff,fbw,amp,pre]=FRICS[ph];
-   let dur=standalone?0.38:(ph==="ʃ"||ph==="ʒ"?0.17:ph==="s"||ph==="z"?0.15:0.125);
+   let dur=standalone?0.34:(ph==="ʃ"||ph==="ʒ"?0.165:ph==="s"||ph==="z"?0.145:0.12);
    if(!standalone&&last)dur+=0.04;
    if(vd)dur*=0.85;
    // tract already shaped for the next vowel while noise flows (coarticulation)
@@ -263,16 +266,16 @@ function buildSegments(seq,standalone){
   }
   if(NASALS[ph]){
    const F=NASALS[ph];
-   segs.push(seg(standalone?0.3:(last?0.13:0.1),
-    [F[0]*v.fs,F[1]*v.fs,F[2]*v.fs,v.f45[0],v.f45[1]],
-    {av:0.8,nasal:1,ah:v.breath*0.12,tauF:0.03}));
+   segs.push(seg(standalone?0.27:(last?0.14:0.105),scaleF(F),
+    {av:0.8,nasal:1,zero:(ph==="m"?950:ph==="n"?1450:1900)*v.fs,zeroD:0.55,
+     ah:v.breath*0.12,tauF:0.03}));
    return;
   }
   if(LIQUIDS[ph]||GLIDES[ph]){
    const F=(LIQUIDS[ph]||GLIDES[ph]);
-   segs.push(seg(standalone?0.3:0.095,
-    [F[0]*v.fs,F[1]*v.fs,F[2]*v.fs,v.f45[0],v.f45[1]],
-    {av:0.88,ah:v.breath*0.18,tauF:0.055})); // long formant glide = the sound itself
+   segs.push(seg(standalone?0.27:0.09,scaleF(F),
+    {av:0.88,ah:v.breath*0.18,tauF:0.055,
+     zero:ph==="l"?1500*v.fs:0,zeroD:ph==="l"?0.45:0})); // lateral anti-resonance
    return;
   }
   segs.push(seg(0.1,schwa,{av:0.5}));
@@ -281,7 +284,10 @@ function buildSegments(seq,standalone){
  const lastPh=seq[seq.length-1];
  if(standalone&&!VOWELS[lastPh]&&lastPh!=="h"){
   const weak=!!FRICS[lastPh];
-  segs.push(seg(weak?0.14:0.24,schwa,{av:weak?0.4:0.62,ah:v.breath*0.25,tauF:0.045}));
+  const rel=[...schwa];
+  if(lastPh==="m"||lastPh==="b"||lastPh==="p"||lastPh==="w")rel[1]*=0.78; // labial rounding colours release
+  if(lastPh==="ŋ"||lastPh==="g"||lastPh==="k")rel[1]*=1.12;
+  segs.push(seg(weak?0.11:0.19,rel,{av:weak?0.36:0.55,ah:v.breath*0.3,tauF:0.04}));
  }
  return{segs,starts};
 }
@@ -300,63 +306,99 @@ function renderUtterance(seq,standalone){
  // smoothed parameter state, initialised on the first target (no opening sweep)
  const F=[...segs[0].F];let av=0,ah=0,af=0,ff=segs[0].ff,fbw=segs[0].fbw,pre=segs[0].pre,nasal=0;
  const res=Array.from({length:5},()=>[0,0]);       // cascade state [y1,y2]
- let fricRes=[0,0],nasRes=[0,0],prevCascade=0,prevNoise=0,tiltState=0;
+ let fricRes=[[0,0],[0,0],[0,0]],nasRes=[0,0],nasRes2=[0,0],prevCascade=0,prevNoise=0,tiltState=0,tiltState2=0,breathLP=0,zeroState=[0,0,0,0],zeroSm=0,zeroDSm=0;
  const tiltA=1-Math.exp(-2*Math.PI*v.tilt/sr);
  let phase=Math.random(),prevFlow=0;
- let periodJitter=1,shimmer=1,walk=0;              // micro-prosody state
- const bwBase=[0,95,140,230,320];
+ let periodJitter=1,jitterTgt=1,shimmer=1,shimmerTgt=1,walk=0,creakPulse=1; // micro-prosody
+ 
  for(let i=0;i<n;i++){
   const t=i/sr;
   let si=0,acc=0;
   while(si<segs.length-1&&t>=acc+segs[si].dur){acc+=segs[si].dur;si++;}
-  const s=segs[si],pastEnd=t>=totalDur;
-  const kF=1-Math.exp(-1/(s.tauF*sr)),kA=1-Math.exp(-1/(s.tauA*sr));
-  for(let j=0;j<5;j++)F[j]+=(s.F[j]-F[j])*kF;
+  const s=segs[si],pastEnd=t>=totalDur,tInSeg=t-acc;
+  const kA=1-Math.exp(-1/(s.tauA*sr));
+  for(let j=0;j<5;j++){ // bigger formant jumps move faster (locus transitions)
+   const dist=Math.abs(Math.log(s.F[j]/F[j]));
+   const tau=s.tauF/(1+dist*1.6);
+   F[j]+=(s.F[j]-F[j])*(1-Math.exp(-1/(tau*sr)));}
+  zeroSm+=((pastEnd?0:s.zero)-zeroSm)*kA;
+  zeroDSm+=((pastEnd?0:s.zeroD)-zeroDSm)*kA;
   av+=((pastEnd?0:s.av)-av)*kA; ah+=((pastEnd?0:s.ah)-ah)*kA;
   af+=((pastEnd?0:s.af)-af)*kA; nasal+=((pastEnd?0:s.nasal)-nasal)*kA;
-  ff+=(s.ff-ff)*kF; fbw+=(s.fbw-fbw)*kF; pre+=(s.pre-pre)*kF;
+  const kS=1-Math.exp(-1/(0.02*sr));
+  ff+=(s.ff-ff)*kS; fbw+=(s.fbw-fbw)*kS; pre+=(s.pre-pre)*kS;
   // F0: declination contour (rise-fall citation shape) x jitter x slow walk
   const tn=Math.min(1,t/totalDur);
-  const contour=1.05+0.05*Math.sin(Math.PI*Math.min(1,tn*1.15))-0.17*tn*tn;
-  walk+=(Math.random()-0.5)*0.0006;walk*=0.9995;
-  const f0=v.f0*contour*periodJitter*(1+walk);
+  const contour=1.04+0.045*Math.sin(Math.PI*Math.min(1,tn*1.2))-0.20*Math.pow(tn,2.4);
+  walk+=(Math.random()-0.5)*0.0005;walk*=0.9995;
+  const intrinsic=1+Math.max(-0.02,Math.min(0.035,(520-F[0]/v.fs3[0])*0.00009)); // high vowels sit higher
+  const creakAmt=v.creak*Math.max(0,(tn-0.8)/0.2);       // phrase-final creak
+  const f0=v.f0*contour*intrinsic*periodJitter*(1+walk)*(1-0.13*creakAmt);
   phase+=f0/sr;
   if(phase>=1){phase-=1;
-   periodJitter=1+(Math.random()-0.5)*0.014;        // ~0.7% jitter
-   shimmer=1+(Math.random()-0.5)*0.07;}             // ~3.5% shimmer
+   const edge=0.6+1.5*Math.pow(Math.abs(tn-0.45)*2,2)+2.2*creakAmt; // steadier mid-vowel
+   jitterTgt=1+(Math.random()-0.5)*2*v.jit*edge;
+   shimmerTgt=1+(Math.random()-0.5)*0.07*edge;
+   creakPulse=(Math.random()<creakAmt*0.45)?0.45+Math.random()*0.4:1;} // irregular final pulses
+  periodJitter+=(jitterTgt-periodJitter)*0.35;      // smoothed, not white-noise pitch
+  shimmer+=(shimmerTgt-shimmer)*0.35;
   // LF-style glottal flow: skewed pulse, sharp closure; source = its derivative
+  const oqNow=Math.min(0.85,v.oq+0.07*tn+0.05*ah);  // breathier toward the offset
   let flow=0;
-  if(phase<v.oq)flow=Math.pow(Math.sin(Math.PI*Math.pow(phase/v.oq,1.7)),1.25);
-  let src=(flow-prevFlow)*shimmer;prevFlow=flow;
-  tiltState+=tiltA*(src-tiltState);src=tiltState;   // spectral tilt (darkness)
+  if(phase<oqNow)flow=Math.pow(Math.sin(Math.PI*Math.pow(phase/oqNow,1.65)),1.3);
+  let src=(flow-prevFlow)*shimmer*creakPulse;prevFlow=flow;
+  tiltState+=tiltA*(src-tiltState);
+  tiltState2+=tiltA*0.55*(tiltState-tiltState2);src=tiltState2; // two-pole spectral tilt
   const noise=Math.random()*2-1;
-  const breath=noise*ah*(0.35+0.65*flow)*0.5;       // breath rides the open phase
+  breathLP+=0.42*(noise-breathLP);                  // breath is not white hiss
+  const breath=(breathLP*1.5+noise*0.22)*ah*(0.3+0.7*flow)*0.5;
   let x=av*src*2.6+breath;
   // cascade tract F1..F5
   for(let j=0;j<5;j++){
-   const bw=(j===0?55+F[0]*0.07:bwBase[j])*v.bw;
+   // bandwidth grows with formant frequency; F1 widens when the glottis is open
+   let bw=(42+F[j]*0.055+j*j*14)*v.bw;
+   if(j===0)bw+=av*38*oqNow;
    const[A,B,C]=resonCoeffs(Math.min(F[j],sr*0.46),bw,sr);
    const y=A*x+B*res[j][0]+C*res[j][1];
-   res[j][1]=res[j][0];res[j][0]=y;x=y;
+   res[j][1]=res[j][0];res[j][0]=y;x=y*(1+F[j]/5200); // gain comp. outside the feedback state
   }
-  const cascade=x*(1-nasal*0.55);
+  let cascade=x*(1-nasal*0.55);
+  if(zeroDSm>0.01&&zeroSm>80){ // anti-resonance (nasal / lateral spectral zero)
+   const w0=2*Math.PI*Math.min(zeroSm,sr*0.46)/sr,al=Math.sin(w0)/(2*2.2),cw=Math.cos(w0);
+   const b0=1,b1=-2*cw,b2=1,a0=1+al,a1=-2*cw,a2=1-al;
+   const zy=(b0*cascade+b1*zeroState[0]+b2*zeroState[1]-a1*zeroState[2]-a2*zeroState[3])/a0;
+   zeroState=[cascade,zeroState[0],zy,zeroState[2]];
+   cascade=cascade*(1-zeroDSm)+zy*zeroDSm;
+  }
   const radiated=cascade-0.85*prevCascade;prevCascade=cascade; // lip radiation
   // nasal branch: murmur resonance in parallel
   const[na,nb,nc]=resonCoeffs(250*v.fs,90*v.bw,sr);
-  const ny=na*(av*src*2.6)+nb*nasRes[0]+nc*nasRes[1];
+  let ny=na*(av*src*2.6)+nb*nasRes[0]+nc*nasRes[1];
   nasRes[1]=nasRes[0];nasRes[0]=ny;
+  const[na2,nb2,nc2]=resonCoeffs(1020*v.fs,240*v.bw,sr); // second nasal pole
+  const ny2=na2*(av*src*2.6)+nb2*nasRes2[0]+nc2*nasRes2[1];
+  nasRes2[1]=nasRes2[0];nasRes2[0]=ny2;ny+=ny2*0.35;
   // frication branch: pre-emphasised noise through place resonator
   const fricIn=(noise-pre*prevNoise);prevNoise=noise;
-  const[fa,fb,fc]=resonCoeffs(Math.min(ff,sr*0.46),fbw,sr);
-  const fy=fa*fricIn+fb*fricRes[0]+fc*fricRes[1];
-  fricRes[1]=fricRes[0];fricRes[0]=fy;
-  out[i]=radiated*5.0+ny*nasal*1.4+fy*af*1.15;
+  let fy=0; // frication spectrum = bank of place resonators, not one whistle
+  const bank=[[ff,fbw,1],[ff*0.58,fbw*1.25,0.38],[ff*1.38,fbw*1.1,0.5]];
+  for(let b=0;b<3;b++){
+   const[fa,fb,fc]=resonCoeffs(Math.min(bank[b][0],sr*0.46),bank[b][1],sr);
+   const by=fa*fricIn+fb*fricRes[b][0]+fc*fricRes[b][1];
+   fricRes[b][1]=fricRes[b][0];fricRes[b][0]=by;fy+=by*bank[b][2];
+  }
+  const burstDecay=s.burst?Math.exp(-tInSeg/0.005):1;
+  const endFade=tn>0.86?1-0.55*((tn-0.86)/0.14):1;  // natural offset decay
+  const onsetFade=Math.min(1,t/0.009);
+  out[i]=(radiated*5.0+ny*nasal*1.4+fy*af*burstDecay*1.05)*endFade*onsetFade;
  }
+ // gentle saturation tames burst/resonance transients like a real vocal tract
+ for(let i=0;i<n;i++)out[i]=Math.tanh(out[i]*0.55)/0.55;
  // loudness: RMS target with peak cap (even loudness, never clips)
  let peak=0,sum=0;
  for(let i=0;i<n;i++){const a=Math.abs(out[i]);if(a>peak)peak=a;sum+=out[i]*out[i];}
  const rms=Math.sqrt(sum/n)||1e-6;
- const gain=Math.min(0.88/(peak||1),Math.max(0.3,Math.min(12,0.15/rms)));
+ const gain=Math.min(0.88/(peak||1),Math.max(0.05,Math.min(12,0.15/rms)));
  let peakAfter=0,sumAfter=0,zc=0;
  for(let i=0;i<n;i++){out[i]*=gain;
   const a=Math.abs(out[i]);if(a>peakAfter)peakAfter=a;sumAfter+=out[i]*out[i];
@@ -366,6 +408,56 @@ function renderUtterance(seq,standalone){
   rmsAfter:+Math.sqrt(sumAfter/n).toFixed(4),zcr:Math.round(zc/totalDur)};
  return{buf,dur:totalDur,starts};
 }
+
+/* ---- real-voice TTS (primary) with synthesis fallback ----
+   A real recorded/TTS voice beats any formant synth for words, but TTS reads
+   a lone letter as its NAME ("bee"), not its phonics sound. So letters are
+   spoken via respellings ("buh") that force the sound, words are spoken as
+   themselves, slow blending stays synthesized (precise isolated phonemes),
+   and if the device has no English voice everything falls back to synthesis. */
+const RESPELL={a:"ah",b:"buh",c:"kuh",d:"duh",e:"eh",f:"fff",g:"guh",h:"huh",i:"ih",
+ j:"juh",k:"kuh",l:"lll",m:"mmm",n:"nnn",o:"oh",p:"puh",q:"kwuh",r:"rrr",s:"sss",
+ t:"tuh",u:"uh",v:"vvv",w:"wuh",x:"ks",y:"yuh",z:"zzz"};
+const PH_RESPELL={"æ":"ah","ɛ":"eh","ɪ":"ih","ɒ":"oh","ʌ":"uh","ə":"uh","iː":"ee","uː":"oo",
+ "ʊ":"oo","ɔː":"aw","ɑː":"ah","ɜː":"er","eɪ":"ay","aɪ":"eye","əʊ":"oh","aʊ":"ow",
+ b:"buh",d:"duh",g:"guh",p:"puh",t:"tuh",k:"kuh",f:"fff",v:"vvv",s:"sss",z:"zzz",
+ "ʃ":"shh","ʒ":"zhh","θ":"thh","ð":"thuh",h:"huh",m:"mmm",n:"nnn","ŋ":"ng",
+ l:"lll",r:"rrr",w:"wuh",j:"yuh","tʃ":"chuh","dʒ":"juh"};
+const FEMALE_NAMES=["samantha","zira","aria","jenny","emma","joanna","salli","kendra","amy","nicole","fiona","moira","tessa","veena","karen","catherine","female","google us english","microsoft aria","microsoft jenny"];
+const MALE_NAMES=["david","daniel","alex","fred","matthew","justin","joey","russell","brian","arthur","george","ryan","christopher","eric","male","google uk english male","microsoft david","microsoft christopher"];
+let ttsVoices=[];
+function loadVoices(){try{ttsVoices=speechSynthesis.getVoices()||[];}catch(e){ttsVoices=[];}}
+if("speechSynthesis" in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices;}
+function pickVoice(){
+ const en=ttsVoices.filter(v=>/^en([-_]|$)/i.test(v.lang));
+ if(!en.length)return null;
+ const score=(v,names)=>{const n=v.name.toLowerCase();
+  let sc=names.some(x=>n.includes(x))?10:0;
+  if(/en[-_]us/i.test(v.lang))sc+=3; else if(/en[-_]gb/i.test(v.lang))sc+=2;
+  if(v.localService)sc+=1; return sc;};
+ const want=voiceId==="man"?MALE_NAMES:FEMALE_NAMES; // child = female voice pitched up
+ return [...en].sort((a,b)=>score(b,want)-score(a,want))[0];
+}
+let lastTTS=null;
+function speakReal(text){
+ if(!("speechSynthesis" in window))return false;
+ if(!ttsVoices.length)loadVoices();
+ const voice=pickVoice();
+ if(!voice)return false;
+ try{
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.voice=voice;u.lang=voice.lang;u.volume=1;
+  // pitch/rate per character; child has no real TTS voice, so lift a female one
+  if(voiceId==="man"){u.pitch=0.72;u.rate=0.9;}
+  else if(voiceId==="woman"){u.pitch=1.08;u.rate=0.94;}
+  else{u.pitch=1.65;u.rate=0.97;}
+  lastTTS={text,voice:voice.name,lang:voice.lang,pitch:u.pitch,rate:u.rate};
+  speechSynthesis.speak(u);
+  return true;
+ }catch(e){return false;}
+}
+
 function playBuffer(rendered,when){
  const src=AC.createBufferSource();src.buffer=rendered.buf;
  src.connect(master);src.start(when);
@@ -385,7 +477,7 @@ function playPhoneme(ph,t,standalone){
 }
 // sequence like ["k","æ","t"]; wide gap = blending practice (isolated sounds),
 // narrow gap = one continuous utterance with coarticulation
-function playSeq(seq,gap,onEach){
+function playSeq(seq,gap,onEach,wordText){
  audio();
  const t0=AC.currentTime+0.03;
  if(gap&&gap>0.1){
@@ -397,13 +489,16 @@ function playSeq(seq,gap,onEach){
   });
   return (t-t0)*1000;
  }
+ if(wordText&&speakReal(wordText)){if(onEach)seq.forEach((_,i)=>setTimeout(()=>onEach(i),i*110));return seq.length*110+350;}
  const r=renderUtterance(seq,false);
  noteLastPlay(seq);
  playBuffer(r,t0);
  if(onEach)r.starts.forEach((s,i)=>setTimeout(()=>onEach(i),s*1000));
  return r.dur*1000;
 }
-function playLetterSound(sound){ // "kw"/"ks" are two phonemes
+function playLetterSound(sound,letter){ // "kw"/"ks" are two phonemes
+ if(letter&&RESPELL[letter]&&speakReal(RESPELL[letter]))return;
+ if(!letter&&PH_RESPELL[sound]&&speakReal(PH_RESPELL[sound]))return;
  audio();
  const seq=sound==="kw"?["k","w"]:sound==="ks"?["k","s"]:[sound];
  const r=renderUtterance(seq,true);
@@ -422,6 +517,9 @@ function jingle(ok){
 
 /* ================= UI ================= */
 let lang=localStorage.getItem("phonicsmaster.lang.v1")||"ja";
+const LS_STARS="phonicsmaster.stars.v1";
+let stars=Number(localStorage.getItem(LS_STARS))||0;
+function saveStars(){localStorage.setItem(LS_STARS,String(stars));const b=$("starBadge");if(b)b.textContent="⭐ "+stars;}
 let tab=1,curWord=null,quiz=null;
 const T={
  ja:{sub:"もじをタップすると おとが なるよ！",tabs:["Lv1 おと","Lv2 2もじ","Lv3 ことば","Lv4 ことば+","クイズ"],
@@ -429,23 +527,24 @@ const T={
      quizStart:"クイズ スタート（10もん）",listen:"🔊 もういちど きく",
      qLetter:"きこえた おとの もじは どれ？",qWord:"きこえた ことばは どれ？",
      result:(c)=>`10もんちゅう ${c}もん せいかい！`,
-     foot:"おとは ぜんぶ ブラウザのなかで つくっています（音声ファイルなし）。"},
+     foot:"ことばは 端末の 本物の声で、ゆっくり読みは 合成音で ならします。⭐はポケットペットのごはんに使えるよ。"},
  en:{sub:"Tap a letter to hear its sound!",tabs:["Lv1 Sounds","Lv2 Blends","Lv3 Words","Lv4 Words+","Quiz"],
      blend:"▶ Blend slowly",say:"🔊 Hear the word",next:"Next ▶",
      quizStart:"Start quiz (10 questions)",listen:"🔊 Listen again",
      qLetter:"Which letter makes that sound?",qWord:"Which word did you hear?",
      result:(c)=>`${c} / 10 correct!`,
-     foot:"Every sound is synthesized in your browser (no audio files)."}};
+     foot:"Words use your device's real voice; slow blending is synthesized. ⭐ stars feed your PocketPet."}};
 const $=id=>document.getElementById(id);
 function renderChrome(){
  $("sub").textContent=T[lang].sub;
  $("langBtn").textContent=lang==="ja"?"EN":"日本語";
+ $("starBadge").textContent="⭐ "+stars;
  $("footNote").textContent=T[lang].foot;
  $("voices").innerHTML=Object.keys(VOICES).map(id=>
   `<button class="voice ${id===voiceId?"sel":""}" data-voice="${id}"><span class="face">${VOICES[id].face}</span>${VOICES[id][lang]}</button>`).join("");
  document.querySelectorAll("[data-voice]").forEach(b=>b.onclick=()=>{
   voiceId=b.dataset.voice;localStorage.setItem("phonicsmaster.voice.v1",voiceId);
-  renderChrome();playLetterSound("æ");});
+  renderChrome();playLetterSound("æ","a");});
  $("tabs").innerHTML=T[lang].tabs.map((s,i)=>
   `<button class="tab ${tab===i+1?"sel":""}" data-tab="${i+1}">${s}</button>`).join("");
  document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=Number(b.dataset.tab);quiz=null;renderChrome();renderMain();});
@@ -459,7 +558,7 @@ function renderMain(){
   m.querySelectorAll(".letter").forEach(b=>b.onclick=()=>{
    const L=LETTERS[Number(b.dataset.i)];
    b.classList.add("playing");setTimeout(()=>b.classList.remove("playing"),600);
-   playLetterSound(L[1]);});
+   playLetterSound(L[1],L[0]);});
   return;
  }
  if(tab===5){renderQuiz();return;}
@@ -478,13 +577,15 @@ function renderMain(){
    `<button class="wcard ${x===w?"sel":""}" data-i="${i}"><span class="e">${x[2]}</span><span class="w">${x[0]}</span></button>`).join("")}</div>`;
  const wls=[...m.querySelectorAll(".wl")];
  const light=i=>{wls.forEach((e,j)=>e.classList.toggle("playing",i===j));};
- wls.forEach((b,i)=>b.onclick=()=>{light(i);playPhoneme(w[1][Math.min(i,w[1].length-1)],audio().currentTime+0.03,true);
+ wls.forEach((b,i)=>b.onclick=()=>{light(i);
+   const ph=w[1][Math.min(i,w[1].length-1)];
+   if(!(PH_RESPELL[ph]&&speakReal(PH_RESPELL[ph])))playPhoneme(ph,audio().currentTime+0.03,true);
    setTimeout(()=>light(-1),700);});
  $("blendBtn").onclick=()=>{
   const ms=playSeq(w[1],0.28,i=>light(Math.min(i,wls.length-1)));
-  setTimeout(()=>{light(-1);playSeq(w[1],0.02);},ms+250);};
- $("sayBtn").onclick=()=>playSeq(w[1],0.02);
- m.querySelectorAll(".wcard").forEach(b=>b.onclick=()=>{curWord=words[Number(b.dataset.i)];renderMain();playSeq(curWord[1],0.02);});
+  setTimeout(()=>{light(-1);playSeq(w[1],0.02,null,w[0]);},ms+250);};
+ $("sayBtn").onclick=()=>playSeq(w[1],0.02,null,w[0]);
+ m.querySelectorAll(".wcard").forEach(b=>b.onclick=()=>{curWord=words[Number(b.dataset.i)];renderMain();playSeq(curWord[1],0.02,null,curWord[0]);});
 }
 function hintFor(chunk,w,i){
  if(lang==="en")return "/"+(w[1][Math.min(i,w[1].length-1)]||"")+"/";
@@ -502,7 +603,7 @@ function renderQuiz(){
  }
  if(quiz.done){
   m.innerHTML=`<div class="stage"><div class="emoji">${quiz.correct>=8?"🏆":quiz.correct>=5?"🎉":"💪"}</div>
-   <div class="meaning">${T[lang].result(quiz.correct)}</div>
+   <div class="meaning">${T[lang].result(quiz.correct)}<br>⭐+${quiz.correct}（⭐ ${stars}）</div>
    <button class="bigbtn green" id="qAgain">${T[lang].quizStart}</button></div>`;
   $("qAgain").onclick=startQuiz;return;
  }
@@ -516,7 +617,7 @@ function renderQuiz(){
     ?`<button class="qopt" data-i="${i}">${o[0].toUpperCase()} ${o[0]}</button>`
     :`<button class="qopt" data-i="${i}"><span class="e">${o[2]}</span>${o[0]}</button>`).join("")}
   </div></div>`;
- const play=()=>{if(q.kind==="letter")playLetterSound(q.answer[1]);else playSeq(q.answer[1],0.02);};
+ const play=()=>{if(q.kind==="letter")playLetterSound(q.answer[1],q.answer[0]);else playSeq(q.answer[1],0.02,null,q.answer[0]);};
  $("qListen").onclick=play;
  setTimeout(play,350);
  m.querySelectorAll(".qopt").forEach(b=>b.onclick=()=>{
@@ -528,7 +629,7 @@ function renderQuiz(){
   jingle(ok);
   setTimeout(()=>{
    quiz.locked=false;quiz.i++;
-   if(quiz.i>=10){quiz.done=true;}
+   if(quiz.i>=10){quiz.done=true;stars+=quiz.correct;saveStars();}
    renderQuiz();
   },ok?900:1600);
  });
@@ -558,6 +659,9 @@ window.__phonics={VOICES,VOWELS,LETTERS,playLetterSound,playSeq,
  get lastStats(){return lastStats;},
  renderStats:(seq,sa)=>{renderUtterance(seq,sa);return lastStats;},
  get analyser(){return analyser;},
+ get lastTTS(){return lastTTS;},
+ ttsVoices:()=>ttsVoices.map(v=>v.name+'|'+v.lang),
+ pickVoice:()=>{const v=pickVoice();return v?v.name+'|'+v.lang:null;},
  audio};
 </script>
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "6eab04615e0d4e8c944a2d7a89e90d4f"}'></script>

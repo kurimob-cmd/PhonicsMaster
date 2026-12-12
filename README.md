@@ -1,17 +1,22 @@
 # Phonics Master — Tap a Letter, Hear Its Sound
 
-A phonics practice app for kids. Every sound is synthesized live in the browser
-with Web Audio formant synthesis — no audio files, no text-to-speech.
+A phonics practice app for kids. Words and letter sounds use your device's real text-to-speech voice
+(respellings like "buh" force the phonics sound, not the letter name);
+slow blending and devices without an English voice fall back to live
+Web Audio formant synthesis. No audio files.
 
 ## Features
 
 - **Three voices**: man / woman / child, made by changing the fundamental
-  frequency (105 / 198 / 300 Hz) and formant scale (vocal-tract length)
+  frequency and formant scale for synthesis; TTS voice selection plus
+  pitch/rate for the real voice (child = female voice pitched up)
 - **Lv1 Sounds**: tap any of the 26 letters to hear its phonics sound
 - **Lv2 Blends**: two-letter words (at, in, on…) with slow blending playback
 - **Lv3 Words**: CVC words (cat, dog, pig…) with emoji cards
 - **Lv4 Words+**: digraphs and longer words (fish, cake, moon…)
-- **Listening quiz**: 10 questions, hear a sound or word and pick the answer
+- **Listening quiz**: 10 questions, hear a sound or word and pick the answer.
+  Correct answers earn ⭐ stars (saved in `phonicsmaster.stars.v1`), which
+  feed your PocketPet
 - Japanese / English UI toggle
 
 ## How the voice works
