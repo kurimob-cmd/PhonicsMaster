@@ -1,16 +1,18 @@
 # Phonics Master — Tap a Letter, Hear Its Sound
 
-A phonics practice app for kids. Words and stop sounds use your device's real text-to-speech voice
-(respellings like "buh" force the phonics sound, not the letter name);
-all other isolated sounds (fricatives, continuants, vowels… — TTS reads those respellings
-as repeated letter names), slow blending and devices without an English
-voice use live Web Audio formant synthesis. No audio files.
+A phonics practice app for kids. Every sound and word is a **real human
+recording** from [Wikimedia Commons](https://commons.wikimedia.org/),
+embedded in the single HTML file — no network, no TTS, no robot voice.
+Word clips are a US female voice (mostly Dvortygirl); phoneme clips are
+male IPA demo recordings with the consonant cut from the first syllable.
+The man / woman / child voices are pitch-shifted variants of those
+recordings (formant shifted, same timing). Formant synthesis and device
+TTS remain only as fallbacks.
 
 ## Features
 
-- **Three voices**: man / woman / child, made by changing the fundamental
-  frequency and formant scale for synthesis; TTS voice selection plus
-  pitch/rate for the real voice (child = female voice pitched up)
+- **Three voices**: man / woman / child, pitch-shifted from the real
+  recordings
 - **Lv1 Sounds**: tap any of the 26 letters to hear its phonics sound
 - **Lv2 Blends**: two-letter words (at, in, on…) with slow blending playback
 - **Lv3 Words**: CVC words (cat, dog, pig…) with emoji cards
@@ -20,12 +22,15 @@ voice use live Web Audio formant synthesis. No audio files.
   feed your PocketPet
 - Japanese / English UI toggle
 
-## How the voice works
+## Audio license / attribution
 
-A Klatt-style cascade formant synthesizer renders each utterance sample by
-sample: an LF glottal pulse with jitter, shimmer and breath noise drives five
-cascade resonators (F1–F5), formant targets glide across phoneme boundaries
-(coarticulation), and stops get a closure, burst and aspiration shaped by the
-following vowel. A thin room reverb and loudness normalisation finish it.
+Embedded clips: Wikimedia Commons recordings by Dvortygirl, Peter Isotalo,
+Denelson83 and others, mostly
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) (a few CC0 /
+public domain). Clips were trimmed, loudness-normalised, pitch-shifted and
+re-encoded; those adaptations are licensed under the same terms as each
+original. Commercial use and redistribution are allowed with attribution.
+Per-file sources: [audio-sources.md](audio-sources.md).
+Rebuild script: [tools/build-audio.py](tools/build-audio.py).
 
 Single HTML file, no dependencies. Data stays in your browser (localStorage).
