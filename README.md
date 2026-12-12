@@ -11,8 +11,7 @@ with Web Audio formant synthesis — no audio files, no text-to-speech.
 - **Lv2 Blends**: two-letter words (at, in, on…) with slow blending playback
 - **Lv3 Words**: CVC words (cat, dog, pig…) with emoji cards
 - **Lv4 Words+**: digraphs and longer words (fish, cake, moon…)
-- **Listening quiz**: 10 questions, hear a sound or word and pick the answer;
-  stars (⭐) are saved to `phonicsmaster.stars.v1` and feed PocketPet
+- **Listening quiz**: 10 questions, hear a sound or word and pick the answer
 - Japanese / English UI toggle
 
 ## How the voice works

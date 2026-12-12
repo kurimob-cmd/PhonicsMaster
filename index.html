@@ -6,7 +6,7 @@
 <title>フォニックスマスター Phonics Master</title>
 <meta name="description" content="Tap a letter, hear its sound. Phonics practice with three synthesized voices — man, woman and child. No audio files, all Web Audio formant synthesis.">
 <meta property="og:title" content="Phonics Master — Tap a letter, hear its sound">
-<meta property="og:description" content="Phonics practice with three synthesized voices. Blend sounds into words, take the listening quiz, earn stars.">
+<meta property="og:description" content="Phonics practice with three synthesized voices. Blend sounds into words and take the listening quiz.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://kurimob-cmd.github.io/PhonicsMaster/">
 <meta name="twitter:card" content="summary">
@@ -18,8 +18,7 @@ header{text-align:center;padding:8px 0 2px}
 h1{margin:0;font-size:30px;letter-spacing:.02em}
 h1 .en{color:#ff7b54}
 .sub{font-size:13px;color:#8a7466;margin:2px 0 8px}
-.topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
-.stars{background:#fff;border:3px solid #ffd54f;border-radius:999px;padding:4px 14px;font-weight:bold;font-size:17px}
+.topbar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:6px 0}
 .langbtn{background:#fff;border:3px solid #b3d9ff;border-radius:999px;padding:4px 14px;font-weight:bold;font-size:14px;cursor:pointer;color:#4a3b31}
 .voices{display:flex;gap:8px;justify-content:center;margin:10px 0}
 .voice{flex:1;max-width:150px;background:#fff;border:4px solid #e8ddd2;border-radius:20px;padding:8px 4px;font-size:15px;font-weight:bold;cursor:pointer;color:#4a3b31}
@@ -70,7 +69,6 @@ footer a{color:#4db6e2}
 <div class="sub" id="sub"></div>
 </header>
 <div class="topbar">
-<div class="stars">⭐ <span id="starCount">0</span></div>
 <button class="langbtn" id="langBtn">EN</button>
 </div>
 <div class="voices" id="voices"></div>
@@ -423,30 +421,26 @@ function jingle(ok){
 }
 
 /* ================= UI ================= */
-const LS_STARS="phonicsmaster.stars.v1";
 let lang=localStorage.getItem("phonicsmaster.lang.v1")||"ja";
-let stars=Number(localStorage.getItem(LS_STARS))||0;
 let tab=1,curWord=null,quiz=null;
 const T={
  ja:{sub:"もじをタップすると おとが なるよ！",tabs:["Lv1 おと","Lv2 2もじ","Lv3 ことば","Lv4 ことば+","クイズ"],
      blend:"▶ ゆっくり つなげて よむ",say:"🔊 ことばを きく",next:"つぎへ ▶",
      quizStart:"クイズ スタート（10もん）",listen:"🔊 もういちど きく",
      qLetter:"きこえた おとの もじは どれ？",qWord:"きこえた ことばは どれ？",
-     result:(c)=>`10もんちゅう ${c}もん せいかい！ ⭐+${c}`,
-     foot:"おとは ぜんぶ ブラウザのなかで つくっています（音声ファイルなし）。⭐はポケットペットの ごはんに つかえるよ。"},
+     result:(c)=>`10もんちゅう ${c}もん せいかい！`,
+     foot:"おとは ぜんぶ ブラウザのなかで つくっています（音声ファイルなし）。"},
  en:{sub:"Tap a letter to hear its sound!",tabs:["Lv1 Sounds","Lv2 Blends","Lv3 Words","Lv4 Words+","Quiz"],
      blend:"▶ Blend slowly",say:"🔊 Hear the word",next:"Next ▶",
      quizStart:"Start quiz (10 questions)",listen:"🔊 Listen again",
      qLetter:"Which letter makes that sound?",qWord:"Which word did you hear?",
-     result:(c)=>`${c} / 10 correct! ⭐+${c}`,
-     foot:"Every sound is synthesized in your browser (no audio files). ⭐ stars feed your PocketPet."}};
+     result:(c)=>`${c} / 10 correct!`,
+     foot:"Every sound is synthesized in your browser (no audio files)."}};
 const $=id=>document.getElementById(id);
-function saveStars(){localStorage.setItem(LS_STARS,String(stars));$("starCount").textContent=stars;}
 function renderChrome(){
  $("sub").textContent=T[lang].sub;
  $("langBtn").textContent=lang==="ja"?"EN":"日本語";
  $("footNote").textContent=T[lang].foot;
- $("starCount").textContent=stars;
  $("voices").innerHTML=Object.keys(VOICES).map(id=>
   `<button class="voice ${id===voiceId?"sel":""}" data-voice="${id}"><span class="face">${VOICES[id].face}</span>${VOICES[id][lang]}</button>`).join("");
  document.querySelectorAll("[data-voice]").forEach(b=>b.onclick=()=>{
@@ -497,7 +491,7 @@ function hintFor(chunk,w,i){
  const L=LETTERS.find(l=>l[0]===chunk[0]);
  return L?L[2]:"";
 }
-/* quiz: 10 questions, stars += correct (same economy as CalcMaster) */
+/* quiz: 10 questions */
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function renderQuiz(){
  const m=$("main");
@@ -513,7 +507,7 @@ function renderQuiz(){
   $("qAgain").onclick=startQuiz;return;
  }
  const q=quiz.qs[quiz.i];
- m.innerHTML=`<div class="qinfo">${quiz.i+1} / 10　⭐ ${quiz.correct}</div>
+ m.innerHTML=`<div class="qinfo">${quiz.i+1} / 10　⭕ ${quiz.correct}</div>
   <div class="stage"><div class="emoji">🎧</div>
   <div class="meaning">${q.kind==="letter"?T[lang].qLetter:T[lang].qWord}</div>
   <button class="bigbtn blue" id="qListen">${T[lang].listen}</button>
@@ -534,7 +528,7 @@ function renderQuiz(){
   jingle(ok);
   setTimeout(()=>{
    quiz.locked=false;quiz.i++;
-   if(quiz.i>=10){quiz.done=true;stars+=quiz.correct;saveStars();}
+   if(quiz.i>=10){quiz.done=true;}
    renderQuiz();
   },ok?900:1600);
  });
