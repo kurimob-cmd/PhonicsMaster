@@ -34,3 +34,8 @@ Per-file sources: [audio-sources.md](audio-sources.md).
 Rebuild script: [tools/build-audio.py](tools/build-audio.py).
 
 Single HTML file, no dependencies. Data stays in your browser (localStorage).
+
+
+## PWA
+
+ブラウザのメニューから「ホーム画面に追加」すると、アプリのように起動できます。一度開けばオフラインでも使えます。記録は端末の中だけに保存されます。
