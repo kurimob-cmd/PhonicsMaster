@@ -1,18 +1,25 @@
 # Phonics Master — Tap a Letter, Hear Its Sound
 
 A phonics practice app for kids. Every sound and word is a **real human
-recording** from [Wikimedia Commons](https://commons.wikimedia.org/),
-embedded in the single HTML file — no network, no TTS, no robot voice.
-Word clips are a US female voice (mostly Dvortygirl); phoneme clips are
-male IPA demo recordings with the consonant cut from the first syllable.
-The man / woman / child voices are pitch-shifted variants of those
-recordings (formant shifted, same timing). Formant synthesis and device
-TTS remain only as fallbacks.
+recording at its natural pitch — no pitch conversion**, embedded in the
+single HTML file. No network, no robot voice.
+
+- **Woman**: words by a US female voice (mostly Dvortygirl, Wikimedia
+  Commons); phonemes by VCTK speaker p228 via
+  [oyekamal/phonics-sounds](https://huggingface.co/datasets/oyekamal/phonics-sounds)
+  (CC BY 4.0), except /r/, which reuses the man's clip.
+- **Man**: words by Grendelkhan (CC0) and other Lingua Libre speakers;
+  phonemes from male IPA demo recordings (Peter Isotalo, Denelson83 et
+  al.) with the consonant cut from the first syllable. "ox" reuses the
+  woman's clip (no male recording found).
+
+The old child voice was pitch-shifted and was removed on 2026-12-26.
+Formant synthesis and device TTS (natural pitch) remain only as fallbacks
+if a clip fails to decode.
 
 ## Features
 
-- **Three voices**: man / woman / child, pitch-shifted from the real
-  recordings
+- **Two real voices**: woman / man, both unconverted recordings
 - **Lv1 Sounds**: tap any of the 26 letters to hear its phonics sound
 - **Lv2 Blends**: two-letter words (at, in, on…) with slow blending playback
 - **Lv3 Words**: CVC words (cat, dog, pig…) with emoji cards
@@ -24,12 +31,17 @@ TTS remain only as fallbacks.
 
 ## Audio license / attribution
 
-Embedded clips: Wikimedia Commons recordings by Dvortygirl, Peter Isotalo,
-Denelson83 and others, mostly
-[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) (a few CC0 /
-public domain). Clips were trimmed, loudness-normalised, pitch-shifted and
-re-encoded; those adaptations are licensed under the same terms as each
-original. Commercial use and redistribution are allowed with attribution.
+Embedded clips: Wikimedia Commons / Lingua Libre recordings by Dvortygirl,
+Grendelkhan, Vealhurl, Wodencafe, SHUBHAM KR SONI, Peter Isotalo,
+Denelson83 and others (mostly
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), some CC0 /
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) / public domain),
+plus VCTK speaker p228 phonemes via oyekamal/phonics-sounds (CC BY 4.0;
+CSTR VCTK Corpus, University of Edinburgh, DOI 10.7488/ds/2645).
+Clips were trimmed, loudness-normalised and re-encoded — **never
+pitch-shifted**; those adaptations are licensed under the same terms as
+each original. Commercial use and redistribution are allowed with
+attribution.
 Per-file sources: [audio-sources.md](audio-sources.md).
 Rebuild script: [tools/build-audio.py](tools/build-audio.py).
 
