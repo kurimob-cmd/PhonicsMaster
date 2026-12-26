@@ -865,7 +865,8 @@ function startQuiz(){
  const qs=[];
  for(let i=0;i<5;i++){
   const answer=LETTERS[Math.floor(Math.random()*26)];
-  const opts=shuffle([answer,...shuffle(LETTERS.filter(l=>l!==answer)).slice(0,3)]);
+  // c and k are the same sound (/k/): never offer both, the quiz is by ear
+  const opts=shuffle([answer,...shuffle(LETTERS.filter(l=>l!==answer&&l[1]!==answer[1])).slice(0,3)]);
   qs.push({kind:"letter",answer,opts});
  }
  const pool=[...LV3,...LV4];
