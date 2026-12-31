@@ -51,3 +51,4 @@ Single HTML file, no dependencies. Data stays in your browser (localStorage).
 ## PWA
 
 ブラウザのメニューから「ホーム画面に追加」すると、アプリのように起動できます。一度開けばオフラインでも使えます。記録は端末の中だけに保存されます。 アプリ内にもホーム画面追加の案内（閉じられます）と、連続日数の表示があります。
+- When a new version is available, an update notice appears at the bottom of the page. Tap "Update" to switch to the latest version.

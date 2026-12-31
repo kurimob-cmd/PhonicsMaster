@@ -45,3 +45,4 @@ Denelson83 ほか。大半が
 再生成スクリプト: [tools/build-audio.py](tools/build-audio.py)。
 
 単一HTMLファイル、外部依存なし。データは端末の中だけ（localStorage）。
+- 新しいバージョンが出たら、ページ下部に更新通知が表示されます。「更新する」を押すと最新版に切り替わります。
